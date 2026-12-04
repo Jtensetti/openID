@@ -12,11 +12,16 @@ Ubuntu 24.04-maskin. Betavärden används inte för kompilering eller Dockerbygg
 Jobbet får endast läsa repot och har inga AWS-behörigheter, Apple-nycklar,
 betanycklar, personregister eller åtkomst till privata testnät.
 
-Byggkontexten kommer från `git archive HEAD`: bara versionshanterade filer
-följer med, utan Git-inloggning eller lokala filer. Dockerbaser, paket och
-modeller använder befintliga versions- och hashlås. Ingen ny tredjepartsaction
-eller utökad tokenbehörighet införs. Byggjobbet behöver internet för låsta
-beroenden; verifierar- och protokollproven körs utan externt nät.
+Källkoden hämtas med `git archive HEAD`. Dockerbaser, paket och modeller
+har versions- och hashlås. I den samlade körningen hämtar serverjobbet
+Mavens beroenden från Central och verifierar projektets SHA-256-lås. Det
+delar JAR-, POM- och Maven-metadata från sin separata beroendekatalog med
+pilotjobbet för samma revision. Artefakten sparas i ett dygn. GitHubs
+revisionslåsta nedladdningsaction kontrollerar arkivets digest. Pilotjobbet
+kompilerar källkoden på nytt med Maven i offlineläge och kontrollerar
+beroendegrafen och varje låst fil ännu en gång. Vid fristående bygge hämtar
+Maven sina beroenden direkt. Övriga byggberoenden hämtas över nätet.
+Verifierar- och protokollproven körs utan externt nät.
 
 ## Debianpaket i applikationsavbildningarna
 

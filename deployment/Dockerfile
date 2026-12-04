@@ -54,6 +54,8 @@ RUN --network=none python -m zipfile -e /tmp/maven.zip /opt \
     && chmod +x /opt/apache-maven-3.9.11/bin/mvn \
     && rm /tmp/maven.zip
 
+FROM scratch AS maven-seed
+
 # The official versioned container tags are not yet available. Use the exact
 # upstream Linux x64 distribution, checked by BuildKit before extraction.
 FROM build-tools AS java-build
@@ -67,7 +69,12 @@ WORKDIR /build/prototype
 COPY prototype/pom.xml prototype/mvnw ./
 COPY prototype/.mvn .mvn
 COPY prototype/src/main src/main
-RUN /opt/maven/bin/mvn -B -ntp -Dmaven.test.skip=true package dependency:list -DoutputAbsoluteArtifactFilename=true -DoutputFile=target/dependencies.txt
+RUN --mount=type=bind,from=maven-seed,target=/opt/maven-seed \
+    if [ -d /opt/maven-seed/repository ]; then \
+        mkdir -p /root/.m2 && cp -a /opt/maven-seed/repository /root/.m2/ && set -- --offline; \
+    else set --; fi \
+    && /opt/maven/bin/mvn "$@" -B -ntp -Dmaven.test.skip=true package dependency:list \
+        -DoutputAbsoluteArtifactFilename=true -DoutputFile=target/dependencies.txt
 
 FROM maven-tool AS java-verified
 COPY --from=java-build /root/.m2 /root/.m2
