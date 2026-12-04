@@ -14,10 +14,20 @@ WALLET_HOSTS = {'api.openid.tensetti.io', 'api.folkidentitet.se'}
 
 def authority(value):
     parts = urlsplit(value)
-    if (parts.scheme != 'https' or parts.netloc != parts.hostname or parts.path != '/revoke'
-            or parts.query or parts.fragment or parts.hostname in WALLET_HOSTS):
+    if (not parts.hostname or value != 'https://' + parts.hostname + '/revoke'
+            or parts.hostname in WALLET_HOSTS):
         raise ValueError('a separate HTTPS revocation authority ending in /revoke is required')
     return parts.hostname
+
+
+def wallet_origin(value):
+    wallet = urlsplit(value)
+    if not wallet.hostname:
+        raise ValueError('wallet host required')
+    prefix = 'https://' + wallet.hostname
+    if value != prefix + (':' + str(wallet.port) if wallet.port else ''):
+        raise ValueError('exact wallet HTTPS origin with optional port required')
+    return prefix if wallet.port in (None, 443) else value
 
 
 def public_pin(path):
@@ -45,15 +55,12 @@ def validate(info):
     if (retired - WALLET_HOSTS or retired & set(domains) or not authorities <= set(domains)
             or not WALLET_HOSTS - retired <= set(domains) or retired == WALLET_HOSTS):
         raise ValueError('each wallet host must be pinned or explicitly retired; the independent authority requires pins')
-    route_hosts = set()
-    for origin in routes:
-        wallet = urlsplit(origin)
-        if (not wallet.hostname or origin != 'https://' + wallet.hostname + (':' + str(wallet.port) if wallet.port else '')
-                or wallet.hostname in authorities):
-            raise ValueError('exact wallet HTTPS origin with optional port required')
-        route_hosts.add(wallet.hostname)
-    if route_hosts != set(domains) - authorities:
-        raise ValueError('every wallet needs its explicitly bound revocation route')
+    if any(wallet_origin(origin) != origin for origin in routes):
+        raise ValueError('canonical wallet origin required')
+    route_hosts = {urlsplit(origin).hostname for origin in routes}
+    if (route_hosts != set(domains) - authorities
+            or not {'https://' + host for host in WALLET_HOSTS - retired} <= set(routes)):
+        raise ValueError('each active wallet must have its expected route, including standard port on built-in origins')
     for name, value in domains.items():
         if not re.fullmatch(r'(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,63}',name):
             raise ValueError('exact DNS name required')
@@ -99,7 +106,7 @@ def main():
             raise ValueError('use explicit --authority-for entries when multiple wallets are shipped')
         routes['https://' + wallets.pop()] = args.revocation_url
     for wallet, url in args.authority_for:
-        origin = 'https://' + wallet
+        origin = wallet_origin('https://' + wallet)
         if origin in routes or wallet == authority(url): raise ValueError('unexpected or duplicate wallet origin')
         routes[origin] = url
     info['TjippRevocationAuthorities'] = routes

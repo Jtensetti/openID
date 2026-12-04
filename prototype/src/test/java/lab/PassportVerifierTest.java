@@ -95,7 +95,7 @@ class PassportVerifierTest {
     assertEquals(java.util.HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(ca.getPublicKey().getEncoded())), proof.get("anchorKey"));
     assertNotEquals(proof.get("anchorKey"),proof.get("signerKey"));
     for (String rule : List.of("key="+proof.get("signerKey"), "key="+proof.get("anchorKey"),
-        "oid="+proof.get("cmsSignature"), "oid="+proof.get("cmsDigest"))) {
+        "oid="+proof.get("cmsSignature"), "oid="+proof.get("cmsDigest"), "oid=1.2.840.10045.2.1")) {
       var restricted = new PassportVerifier(Set.of(ca), List.of(), CLOCK, "ec;"+rule);
       assertThrows(PassportVerifier.Rejected.class, () -> restricted.verify(sod,dg1,dg2));
     }

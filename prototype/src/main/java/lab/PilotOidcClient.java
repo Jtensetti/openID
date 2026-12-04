@@ -28,8 +28,10 @@ final class PilotOidcClient {
   private final TestKeys keys;
   private final PhoneBridge bridge;
   private final IDTokenValidator validator;
+  private final javax.net.ssl.SSLSocketFactory issuerTls;
   PilotOidcClient(TestKeys keys, String issuer, String base, PhoneBridge bridge) throws Exception {
     this.keys=keys;this.issuer=issuer;this.base=base;this.client=base+"/sp";this.bridge=bridge;
+    issuerTls=PinnedIssuerTls.configured();
     validator=new IDTokenValidator(new Issuer(issuer),new ClientID(client),FederationCrypto.algorithm(keys.certificate("idp")),
         new com.nimbusds.jose.jwk.JWKSet(FederationCrypto.publicJwk(keys.certificate("idp"), null)));
     validator.setMaxClockSkew(0);
@@ -87,6 +89,7 @@ final class PilotOidcClient {
     assertion.sign(FederationCrypto.signer(keys.certificate("sp").getPublicKey(), keys.credential("sp").getPrivateKey()));
     var request=new TokenRequest(tokenEndpoint,new PrivateKeyJWT(assertion),new AuthorizationCodeGrant(success.getAuthorizationCode(),URI.create(base+"/oidc/callback"),p.verifier())).toHTTPRequest();
     request.setConnectTimeout(5000);request.setReadTimeout(10000);request.setFollowRedirects(false);
+    if (issuerTls != null) request.setSSLSocketFactory(issuerTls);
     var http=request.send();
     if(http.getStatusCode()!=200 || http.getBody()==null || http.getBody().length()>100000)throw new IllegalStateException();
     var tokens=OIDCTokenResponseParser.parse(http);

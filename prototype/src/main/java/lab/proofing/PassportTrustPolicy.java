@@ -36,9 +36,14 @@ final class PassportTrustPolicy {
   }
   boolean key(X509Certificate certificate) {
     var key = certificate.getPublicKey();
-    return !deniedKeys.contains(fingerprint(key.getEncoded()))
-        && (key instanceof ECPublicKey ec && ec.getParams().getOrder().bitLength() >= 256
-            || allowRsa && key instanceof RSAPublicKey rsa && rsa.getModulus().bitLength() >= 2048);
+    var encoded = key.getEncoded();
+    var identifier = org.bouncycastle.asn1.x509.SubjectPublicKeyInfo.getInstance(encoded).getAlgorithm();
+    if (deniedKeys.contains(fingerprint(encoded)) || deniedOids.contains(identifier.getAlgorithm().getId()))
+      return false;
+    if (identifier.getParameters() instanceof org.bouncycastle.asn1.ASN1ObjectIdentifier curve
+        && deniedOids.contains(curve.getId())) return false;
+    return key instanceof ECPublicKey ec && ec.getParams().getOrder().bitLength() >= 256
+        || allowRsa && key instanceof RSAPublicKey rsa && rsa.getModulus().bitLength() >= 2048;
   }
   boolean signature(String oid, byte[] parameters, boolean cms) {
     if (deniedOids.contains(oid)) return false;
@@ -51,7 +56,8 @@ final class PassportTrustPolicy {
       var pss = RSASSAPSSparams.getInstance(parameters);
       var hash = pss.getHashAlgorithm().getAlgorithm().getId();
       var mgf = pss.getMaskGenAlgorithm();
-      return digest(hash) && "1.2.840.113549.1.1.8".equals(mgf.getAlgorithm().getId())
+      return digest(hash) && !deniedOids.contains(mgf.getAlgorithm().getId())
+          && "1.2.840.113549.1.1.8".equals(mgf.getAlgorithm().getId())
           && digest(AlgorithmIdentifier.getInstance(mgf.getParameters()).getAlgorithm().getId())
           && pss.getTrailerField().equals(java.math.BigInteger.ONE);
     } catch (RuntimeException e) { return false; }

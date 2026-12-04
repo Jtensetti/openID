@@ -160,10 +160,15 @@ struct RevocationProof: Codable {
     let code: String
     var authorityURL: String? = nil
     static func endpoint(for origin: String, in info: [String: Any] = Bundle.main.infoDictionary ?? [:]) throws -> URL {
+        guard let wallet = URLComponents(string: origin), let walletHost = wallet.host?.lowercased(),
+              wallet.scheme == "https", wallet.user == nil, wallet.password == nil, wallet.path.isEmpty,
+              wallet.query == nil, wallet.fragment == nil else { throw WalletError.configuration }
+        let port = wallet.port.flatMap { $0 == 443 ? nil : ":" + String($0) } ?? ""
+        let canonical = "https://" + walletHost + port
         guard let routes = info["TjippRevocationAuthorities"] as? [String: String],
-              let text = routes[origin], let url = URL(string: text), let host = url.host,
-              text == "https://" + host + "/revoke", URL(string: origin)?.host != host,
-              !routes.keys.contains("https://" + host) else { throw WalletError.configuration }
+              let text = routes[canonical], let url = URL(string: text), let host = url.host,
+              text == "https://" + host + "/revoke", walletHost != host.lowercased(),
+              !routes.keys.contains(where: { URL(string: $0)?.host?.lowercased() == host.lowercased() }) else { throw WalletError.configuration }
         return url
     }
     func destination(for credentialID: String, origin selected: String,
