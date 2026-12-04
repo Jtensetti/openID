@@ -8,6 +8,7 @@ import unittest
 
 import cv2
 import numpy as np
+from test_passport_revocation import synthetic_evidence
 from identity import VerifiedDocument
 from federation import FederationServer
 from test_wallet import crypt
@@ -22,7 +23,7 @@ def document(**changes):
         issuingState='UTO', documentNumber='TEST00001', documentExpires='2030-10-19') | changes
     image = cv2.imencode('.jpg', np.zeros((32,32,3), dtype=np.uint8))[1].tobytes()
     # Synthetic verifier result. Real CRL verification is covered by the Java/CLI tests.
-    return VerifiedDocument.from_verifier({'passiveAuthentication': True, 'portrait': base64.b64encode(image).decode(),
+    return VerifiedDocument.from_verifier({'passiveAuthentication': True, 'passportEvidence': synthetic_evidence(), 'portrait': base64.b64encode(image).decode(),
         'identity': identity, 'revocation': 'CHECKED_CRL', 'revocationValidUntil': 4102444800})
 
 class IdentityTests(unittest.TestCase):

@@ -27,6 +27,8 @@ from sqlite_retention import database_identity
 # Unknown tables/columns fail closed so a schema change cannot silently disappear.
 COLUMNS = {
     'credentials': 'id public_key state created expires decision subject',
+    'passport_issuance': 'id policy enabled',
+    'passport_evidence': 'credential policy signer_key anchor_key cms_digest cms_signature signer_signature anchor_signature',
     'profiles': 'credential person version sealed verified document_expires',
     'profile_evidence': 'credential version verified document_expires purged',
     'persons': 'id document_tag',
@@ -59,7 +61,7 @@ COLUMNS = {
 OPTIONAL = {'notice_contacts', 'notice_outbox', 'revocation_codes'}
 TEST_BETA = {'test_beta_policy', 'test_beta_deadline', 'test_beta_revocation_codes'}
 REGISTRY = {'registry_bindings', 'registry_evidence', 'registry_replacements'}
-LATER = {'retention_runs', 'profile_evidence', 'enrollment_policies',
+LATER = {'passport_issuance', 'passport_evidence', 'retention_runs', 'profile_evidence', 'enrollment_policies',
          'enrollment_consents', 'credential_consents', 'consent_retention_runs',
          'erasure_runs', 'erasure_subjects'} | REGISTRY | TEST_BETA
 EXCLUDED = {
@@ -223,7 +225,7 @@ def collect(db, case, vault, end):
     related = {r['credential'] for r in select(db, 'profile_documents', 'document_tag', tags, budget)}
     related |= {r['credential'] for r in select(db, 'profiles', 'person', owners, budget)}
     if related - ids: raise ValueError('case omits related registrations; review scope')
-    for table in ('profile_evidence', 'requests', 'federation_requests', 'events', 'security_codes', 'credential_consents'):
+    for table in ('passport_evidence', 'profile_evidence', 'requests', 'federation_requests', 'events', 'security_codes', 'credential_consents'):
         get(table, 'credential', ids)
     for table in ('retired_documents', 'biometric_failures'):
         get(table, 'document_tag', tags)

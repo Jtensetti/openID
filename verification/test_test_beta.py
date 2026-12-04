@@ -8,6 +8,7 @@ import threading
 import unittest
 from unittest.mock import Mock, patch
 
+from test_passport_revocation import synthetic_evidence
 from identity import VerifiedDocument
 from native import NativeSessions
 from recovery import backup, bind_backup
@@ -43,7 +44,7 @@ class TestBetaTests(unittest.TestCase):
         self.wallet = self.open()
         self.document = VerifiedDocument(b'synthetic portrait', dict(givenNames='ALICE', familyName='SYNTHETIC',
             birthDateMrz='900101', nationality='UTO', issuingState='UTO', documentNumber='TEST00001', documentExpires='2030-01-01'),
-            revocation='CHECKED_CRL', revocation_valid_until=TEST_BETA_END)
+            revocation='CHECKED_CRL', revocation_valid_until=TEST_BETA_END, evidence=synthetic_evidence())
         # JPEG resizing and passport cryptography have separate tests. No real identity input.
         p = patch.object(VerifiedDocument, 'profile', return_value={'displayName': 'ALICE SYNTHETIC', 'birthDateMrz':'900101', 'portraitJpeg': 'c3ludGhldGlj'})
         p.start(); self.addCleanup(p.stop)

@@ -10,7 +10,7 @@ Kräver Bash och OpenSSL 3 på en betrodd utvecklingsmaskin. Kör från repots r
 bash deployment/federation/generate-sandbox-certs.sh
 ```
 
-Skriptet skapar två RSA-3072-nyckelpar och självsignerade X.509-certifikat i `deployment/federation/.local/` (katalog 0700, filer 0600). Alla hemligheter stannar lokalt och får **aldrig** kopieras till Git, CI-artefakter, Dockerbyggkontext eller en delad filyta. Skriptet vägrar skriva över befintliga nycklar. De skapade certifikaten är **inte inkopplade** i `phone-idp`/`phone-sp` och **inte färdiga för extern metadataregistrering**. Certifikaten är märkta SANDBOX.
+Skriptet skapar en P-256-signaturnyckel och en separat RSA-3072-nyckel för RSA-OAEP och självsignerade X.509-certifikat i `deployment/federation/.local/` (katalog 0700, filer 0600). Alla hemligheter stannar lokalt och får **aldrig** kopieras till Git, CI-artefakter, Dockerbyggkontext eller en delad filyta. Skriptet vägrar skriva över befintliga nycklar. De skapade certifikaten är **inte inkopplade** i `phone-idp`/`phone-sp` och **inte färdiga för extern metadataregistrering**. Certifikaten är märkta SANDBOX.
 
 Certifikatens publika data kan granskas med:
 

@@ -30,7 +30,7 @@ public final class PassportCommand {
       System.out.println(json.writeValueAsString(Map.of("passiveAuthentication", true,
           "portrait", Base64.getEncoder().encodeToString(result.portrait()), "mimeType", result.mimeType(), "identity", result.identity(),
           "chipAuthentication", "NOT_PERFORMED", "revocation", result.revocation(),
-          "revocationValidUntil", result.revocationValidUntil())));
+          "passportEvidence", result.passportEvidence(), "revocationValidUntil", result.revocationValidUntil())));
     } catch (Exception e) {
       String stage = e instanceof PassportVerifier.Rejected rejected ? rejected.stage() : "CONFIGURATION";
       System.out.println(json.writeValueAsString(Map.of("passiveAuthentication", false,

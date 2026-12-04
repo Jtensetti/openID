@@ -95,6 +95,10 @@ class PostgresWallet(Wallet):
 
     def health(self):
         with self.transaction() as db:
+            if not db.execute("SELECT to_regclass('openid.passport_issuance') IS NOT NULL AND "
+                              "to_regclass('openid.passport_evidence') IS NOT NULL AND "
+                              "to_regprocedure('openid.require_passport_policy_v7(text)') IS NOT NULL").fetchone()[0]:
+                raise ValueError('passport policy migration required')
             if db.execute('SELECT version FROM schema_version').fetchone()[0] != 7:
                 raise RegistryUnavailable('schema unavailable')
         self.vault.key()
