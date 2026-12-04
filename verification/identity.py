@@ -12,6 +12,7 @@ import secrets
 import stat
 import subprocess
 from ipc_support import request as ipc_request
+from passport_policy import policy_revision
 
 FIELDS = {'givenNames', 'familyName', 'birthDateMrz', 'nationality', 'issuingState', 'documentNumber', 'documentExpires'}
 
@@ -24,12 +25,28 @@ def sqlite_key_history(db):
          'security_codes', 'revocation_codes') if name in names)
 
 
+def current_passport_policy():
+    return policy_revision(os.environ.get('TJIPP_PASSPORT_POLICY', 'ec-rsa'))
+
+
+def passport_evidence(value):
+    keys = {'policy', 'signerKey', 'anchorKey'}
+    oids = {'cmsDigest', 'cmsSignature', 'signerSignature', 'anchorSignature'}
+    if (not isinstance(value, dict) or set(value) != keys | oids
+            or any(not isinstance(value[k], str) or not re.fullmatch('[a-f0-9]{64}', value[k]) for k in keys)
+            or any(not isinstance(value[k], str) or not re.fullmatch(r'[0-2](?:\.[0-9]{1,10}){1,15}', value[k]) for k in oids)
+            or value['policy'] != current_passport_policy()):
+        raise ValueError('current passport verification evidence required')
+    return dict(value)
+
+
 @dataclass(frozen=True)
 class VerifiedDocument:
     portrait: bytes
     identity: dict
     revocation: str = 'NOT_CHECKED'
     revocation_valid_until: int = 0
+    evidence: dict | None = None
 
     def require_current_revocation(self, now):
         if (self.revocation != 'CHECKED_CRL' or type(self.revocation_valid_until) is not int
@@ -69,7 +86,7 @@ class VerifiedDocument:
                 or (status == 'NOT_CHECKED' and valid_until != 0)
                 or (status == 'CHECKED_CRL' and valid_until <= 0)):
             raise ValueError('invalid document signer revocation result')
-        return cls(portrait, dict(identity), status, valid_until)
+        return cls(portrait, dict(identity), status, valid_until, passport_evidence(value.get('passportEvidence')))
 
     def profile(self):
         from profile_worker import thumbnail

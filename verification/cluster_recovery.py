@@ -25,6 +25,9 @@ TABLES = ('credentials', 'persons', 'credential_persons', 'profiles', 'requests'
           'operator_events', 'maintenance_runs', 'biometric_attempts', 'security_codes', 'enrollment_quarantine',
           'enrollment_policies', 'enrollment_consents', 'credential_consents', 'consent_retention_runs',
           'erasure_runs', 'erasure_subjects')
+PRE_POLICY_HASH = '9ec480fd6f05b3d164675930ba1a5aea415c520d61ad6f2731e22653a7951fd3'
+PRE_POLICY_TABLES = TABLES
+TABLES = PRE_POLICY_TABLES + ('passport_evidence',)
 MAX_BYTES = 10 * 1024 ** 3
 DEADLINE = 1800
 
@@ -124,12 +127,12 @@ def read_backup(source, stack, deadline, max_bytes):
     if (set(manifest) != {'format', 'schema', 'postgresMajor', 'tables'}
             or type(manifest['format']) is not int or manifest['format'] != 1
             or type(manifest['postgresMajor']) is not int or manifest['postgresMajor'] != 18
-            or manifest['schema'] != hashlib.sha256(SCHEMA.read_bytes()).hexdigest()
-            or set(manifest['tables']) != set(TABLES)):
+            or manifest['schema'] not in (PRE_POLICY_HASH, hashlib.sha256(SCHEMA.read_bytes()).hexdigest())
+            or set(manifest['tables']) != set(PRE_POLICY_TABLES if manifest['schema']==PRE_POLICY_HASH else TABLES)):
         raise ValueError('backup version or tables')
     streams = {}
     total = 0
-    for table in TABLES:
+    for table in (PRE_POLICY_TABLES if manifest['schema']==PRE_POLICY_HASH else TABLES):
         info = manifest['tables'][table]
         if (set(info) != {'rows', 'bytes', 'sha256'} or type(info['rows']) is not int or info['rows'] < 0
                 or type(info['bytes']) is not int or info['bytes'] < 19
@@ -177,7 +180,7 @@ def restore(admin_dsn, source, target, vault, *, local_test=False, max_bytes=MAX
                 db.execute(SCHEMA.read_text(), prepare=False)
                 # Schema installation commits itself; data and revocation share the next transaction.
                 db.execute('ALTER TABLE openid.credentials DISABLE TRIGGER credential_guard')
-                for table in TABLES:
+                for table in streams:
                     stream = streams[table]
                     digest = hashlib.sha256()
                     size = 0
@@ -198,6 +201,7 @@ def restore(admin_dsn, source, target, vault, *, local_test=False, max_bytes=MAX
                     raise ValueError('backup registration links incomplete')
                 for table in ('events', 'operator_events', 'consent_retention_runs'):
                     db.execute(sql.SQL("SELECT setval(pg_get_serial_sequence(%s,'id'),coalesce(max(id),1),count(*)>0) FROM openid.{}").format(sql.Identifier(table)), ('openid.' + table,))
+                db.execute('UPDATE openid.passport_issuance SET enabled=0 WHERE id=1')
                 db.execute('SELECT openid.revoke_all_after_restore()')
                 db.execute('ALTER TABLE openid.credentials ENABLE TRIGGER credential_guard')
                 checked = 0

@@ -172,7 +172,7 @@ Upstream-SBOM har 458 komponentposter och sparas i CI-artefakten; den saknar
 licensdeklarationer per komponent och utgör inte en fullständig licensrevision.
 Vid eventuell egen distribution av verktyget krävs separat transitiv licensgranskning.
 
-### Debianbas, kontrollerad 2026-10-30
+### Debianbas, kontrollerad 2026-12-04
 
 Båda serverimages använder den officiella `python:3.12.16-slim-trixie`.
 Indexdigest, amd64-manifest och receptrevision finns i
@@ -181,8 +181,10 @@ Indexdigest, amd64-manifest och receptrevision finns i
 anger [receptrevision 3d7e95597e56a415d9e4abc0f15877e005d2cb2e](https://github.com/docker-library/python/blob/3d7e95597e56a415d9e4abc0f15877e005d2cb2e/3.12/slim-trixie/Dockerfile).
 Receptets [MIT-licens](deployment/build/licenses/docker-library-python-LICENSE.txt)
 bevaras; Debianpaketen har egna licenser under `/usr/share/doc/`.
-Komponenterna omfattar glibc 2.41, OpenSSL 3.5.7, SQLite 3.46.1 och Python
+Komponenterna omfattar glibc 2.41, OpenSSL 3.5.10, liblzma 5.8.5, SQLite 3.46.1 och Python
 3.12.16 med inbäddad Expat 2.9.0. Versionsrevisioner finns i faktisk dpkg-inventering.
+De separata säkerhetsuppdateringarna och motsvarande Debian-källutgåvor finns i
+[bygginstruktionen](deployment/build/README.md#debianpaket-i-applikationsavbildningarna).
 
 Oanvända administrationsverktyg och Pythonmoduler tas bort med en verifierbar
 filmanifest. PyTorchs oanvända native-testprogram tas också bort;

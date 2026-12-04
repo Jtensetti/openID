@@ -142,7 +142,7 @@ struct WalletSnapshot: Decodable {
               state == .active || requests.isEmpty,
               (state == .active || state == .pending) || identity == nil else { throw WalletError.rejected }
         try identity?.validate()
-        if let code = revocationCode { try RevocationProof(origin: ServerConfiguration.betaOrigin, code: code).validate(for: id) }
+        if let code = revocationCode { try RevocationProof.validateCode(code, for: id) }
         for request in requests {
             guard request.id.range(of: "^[a-f0-9]{64}\\z", options: .regularExpression) != nil,
                   !request.relyingParty.isEmpty, request.relyingParty.count <= 100,
@@ -158,10 +158,30 @@ struct WalletSnapshot: Decodable {
 struct RevocationProof: Codable {
     let origin: String
     let code: String
-    static let endpoint = URL(string: "https://o86p8fy3h6.execute-api.eu-north-1.amazonaws.com/revoke")!
-    func validate(for credentialID: String) throws {
-        guard origin == ServerConfiguration.betaOrigin,
-              code.hasPrefix(credentialID + "."),
+    var authorityURL: String? = nil
+    static func endpoint(for origin: String, in info: [String: Any] = Bundle.main.infoDictionary ?? [:]) throws -> URL {
+        guard let wallet = URLComponents(string: origin), let walletHost = wallet.host?.lowercased(),
+              wallet.scheme == "https", wallet.user == nil, wallet.password == nil, wallet.path.isEmpty,
+              wallet.query == nil, wallet.fragment == nil else { throw WalletError.configuration }
+        let port = wallet.port.flatMap { $0 == 443 ? nil : ":" + String($0) } ?? ""
+        let canonical = "https://" + walletHost + port
+        guard let routes = info["TjippRevocationAuthorities"] as? [String: String],
+              let text = routes[canonical], let url = URL(string: text), let host = url.host,
+              text == "https://" + host + "/revoke", walletHost != host.lowercased(),
+              !routes.keys.contains(where: { URL(string: $0)?.host?.lowercased() == host.lowercased() }) else { throw WalletError.configuration }
+        return url
+    }
+    func destination(for credentialID: String, origin selected: String,
+                     in info: [String: Any] = Bundle.main.infoDictionary ?? [:]) throws -> URL {
+        try Self.validateCode(code, for: credentialID)
+        let endpoint = try Self.endpoint(for: selected, in: info)
+        let legacy = authorityURL == nil && origin == ServerConfiguration.betaOrigin &&
+            endpoint.absoluteString == "https://o86p8fy3h6.execute-api.eu-north-1.amazonaws.com/revoke"
+        guard origin == selected, authorityURL == endpoint.absoluteString || legacy else { throw WalletError.rejected }
+        return endpoint
+    }
+    static func validateCode(_ code: String, for credentialID: String) throws {
+        guard code.hasPrefix(credentialID + "."),
               code.range(of: "^[a-f0-9]{64}\\.[A-Za-z0-9_-]{43}\\z", options: .regularExpression) != nil else { throw WalletError.rejected }
     }
     var token: String { String(code.suffix(43)) }
@@ -184,12 +204,28 @@ struct PassportIdentity: Decodable {
 struct DeviceChallenge: Decodable {
     let id: String
     let signingInput: String
+    static func usesCode(_ action: String, _ verification: String?) -> Bool {
+        action == "set-pin" || (["approve", "sign"].contains(action) && verification == "pin")
+    }
+    static func codeBytes(_ challenge: Data, nonce: Data, codes: [String: String]) throws -> Data {
+        guard nonce.count == 32, Set(codes.keys).isSubset(of: ["pin", "newPin"]),
+              codes.values.allSatisfy(SecurityCode.valid) else { throw WalletError.rejected }
+        var result = Data("Tjipp-Wallet-Code-v2\0".utf8)
+        result.append(challenge)
+        result.append(0)
+        result.append(nonce)
+        result.append(0)
+        result.append(contentsOf: (codes["pin"] ?? "").utf8)
+        result.append(0)
+        result.append(contentsOf: (codes["newPin"] ?? "").utf8)
+        return result
+    }
     // Sign only the request details shown to the user.
     func validatedBytes(configuration: ServerConfiguration, credentialID: String, action: String,
                         request: WalletRequest?, inspectID: String? = nil, now: TimeInterval = Date().timeIntervalSince1970) throws -> Data {
         guard let bytes = Data(base64Encoded: signingInput), bytes.count <= 4096 else { throw WalletError.rejected }
         let value = try JSONDecoder().decode(SigningEnvelope.self, from: bytes)
-        guard value.version == 1, value.origin == configuration.origin, value.credentialId == credentialID,
+        guard value.version == (Self.usesCode(action, request?.verification) ? 2 : 1), value.origin == configuration.origin, value.credentialId == credentialID,
               value.action == action, value.challengeId == id, value.requestId == (request?.id ?? inspectID),
               value.expiresAt > now, value.expiresAt <= now + 90,
               value.relyingParty == request?.relyingParty, value.purpose == request?.purpose,

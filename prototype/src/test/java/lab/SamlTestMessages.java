@@ -20,7 +20,7 @@ final class SamlTestMessages {
         new ByteArrayInputStream(Base64.getDecoder().decode(encoded)));
   }
   static Assertion decrypt(Lab lab, Response response) throws Exception {
-    return new SAMLObjectDecrypter(List.<Credential>of(new OpenSamlCredential(lab.keys.credential("sp"))))
+    return new SAMLObjectDecrypter(List.<Credential>of(new OpenSamlCredential(lab.keys.credential(FederationCrypto.recipientAlias()))))
         .decrypt(response.getEncryptedAssertions().getFirst().getEncryptedData(), Assertion.class);
   }
   static String encode(Response response) throws Exception {

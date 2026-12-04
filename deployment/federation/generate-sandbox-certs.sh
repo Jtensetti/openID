@@ -22,11 +22,13 @@ for role in signing encryption; do
   public="$output/saml-$role.crt"
   if [[ "$role" == signing ]]; then
     usage='digitalSignature'
+    algorithm=(-algorithm EC -pkeyopt ec_paramgen_curve:prime256v1)
   else
     usage='keyEncipherment'
+    algorithm=(-algorithm RSA -pkeyopt rsa_keygen_bits:3072)
   fi
 
-  openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$private" 2>/dev/null
+  openssl genpkey "${algorithm[@]}" -out "$private" 2>/dev/null
   chmod 600 "$private"
   openssl req -new -x509 -sha256 -days 730 \
     -key "$private" -out "$public" \

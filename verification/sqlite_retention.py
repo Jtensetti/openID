@@ -55,7 +55,7 @@ def authorize(action, table, column, database, source):
     # Triggers/views may not turn a bounded cleanup into other writes.
     if source is not None: return sqlite3.SQLITE_DENY
     if action == sqlite3.SQLITE_DELETE:
-        return sqlite3.SQLITE_OK if database == 'main' and table in TABLES else sqlite3.SQLITE_DENY
+        return sqlite3.SQLITE_OK if database == 'main' and (table in TABLES or table == 'passport_evidence') else sqlite3.SQLITE_DENY
     if action == sqlite3.SQLITE_INSERT:
         return sqlite3.SQLITE_OK if database == 'main' and table in ('retention_runs', 'profile_evidence') else sqlite3.SQLITE_DENY
     if action in (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION,

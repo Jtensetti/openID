@@ -68,6 +68,10 @@ class BiometricBudgetTests(unittest.TestCase):
         self.time+=BIOMETRIC_WINDOW-1
         with self.assertRaises(EnrollmentQuarantine):restarted.biometric_attempt(document())
         self.time+=1
+        with self.assertRaises(EnrollmentQuarantine):restarted.biometric_attempt(document())
+        # A restore keeps its independent issuance hold until the operator explicitly releases it.
+        with restarted.transaction() as db:
+            db.execute('UPDATE passport_issuance SET enabled=1 WHERE id=1')
         self.assertEqual(4,restarted.biometric_attempt(document()))
         self.assertEqual('PENDING_REVIEW',restarted.enroll(key)['state'])
 

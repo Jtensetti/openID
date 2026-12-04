@@ -18,7 +18,7 @@ from subject_access import (COLUMNS as SQLITE_COLUMNS, EXCLUDED as SQLITE_EXCLUD
 from transit import TransitVault
 
 COLUMNS = {name: SQLITE_COLUMNS[name] for name in (
-    'credentials', 'persons', 'profiles', 'requests', 'federation_requests',
+    'credentials', 'persons', 'profiles', 'passport_evidence', 'passport_issuance', 'requests', 'federation_requests',
     'events', 'security_codes', 'enrollment_quarantine', 'enrollment_policies',
     'enrollment_consents', 'credential_consents', 'consent_retention_runs', 'erasure_runs', 'erasure_subjects')}
 COLUMNS.update({
@@ -107,6 +107,7 @@ def collect(db, case, vault, end):
     erased = get('erasure_subjects', 'credential', ids)
     if {r['id'] for r in credentials} | {r['subject'] for r in consents} | {r['credential'] for r in erased} != ids:
         raise ValueError('case key has no retained registration or consent evidence')
+    get('passport_evidence', 'credential', ids)
     profiles = get('profiles', 'credential', ids)
     links = get('credential_persons', 'credential', ids)
     linked = {r['credential']: r['person'] for r in links}

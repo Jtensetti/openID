@@ -58,7 +58,7 @@ public final class RelyingParty implements AutoCloseable {
     idpMetadata = Metadata.parse(Metadata.idp(keys, idpBase));
     EntityDescriptor spMetadata = Metadata.parse(Metadata.sp(keys, base, phone != null));
     resolver = new DOMMetadataResolver(org.opensaml.core.xml.util.XMLObjectSupport.marshall(idpMetadata)); resolver.setId("local-test-idp"); resolver.initialize();
-    processor = new LabResponseProcessor(resolver, List.of(keys.credential("sp")));
+    processor = new LabResponseProcessor(resolver, List.of(keys.credential(FederationCrypto.recipientAlias())));
     generator = new AbstractAuthnRequestGenerator(base + "/sp", new OpenSamlCredential(keys.credential("sp"))) {
       @Override protected EntityDescriptor getSpMetadata() { return spMetadata; }
       @Override protected EntityDescriptor getIdpMetadata(String entity) { return idpMetadata.getEntityID().equals(entity) ? idpMetadata : null; }

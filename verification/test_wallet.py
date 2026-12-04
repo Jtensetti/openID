@@ -13,6 +13,19 @@ CRYPTO = '''const c=require('node:crypto');let s='';process.stdin.on('data',d=>s
 def crypt(**data):
     return subprocess.run(['node','-e',CRYPTO],input=json.dumps(data).encode(),stdout=subprocess.PIPE,check=True).stdout.decode()
 
+def signed_wallet_command(challenge, private_key, **codes):
+    import os
+    from wallet import execution_bytes
+    raw = base64.b64decode(challenge['signingInput'])
+    envelope = json.loads(raw)
+    fields = dict(codes)
+    if envelope['version'] == 2:
+        fields['codeNonce'] = os.urandom(32).hex()
+        raw = execution_bytes(raw, envelope, fields)
+    signature = crypt(op='sign', key=private_key, payload=base64.b64encode(raw).decode())
+    return {'challengeId': challenge['id'], 'signature': signature, **fields}
+
+
 class WalletTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

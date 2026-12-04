@@ -87,6 +87,14 @@ public final class Lab implements AutoCloseable {
     p.put("lab.webauthn", webAuthn);
     p.put("lab.phone", phone != null);
     p.put("lab.sandbox", sandbox);
+    if (FederationCrypto.ecOnly()) {
+      p.put("authn-server.saml.credentials.encrypt.bundle", "issuer-encryption");
+      p.put("credential.bundles.jks.issuer-encryption.key.alias", "encryption");
+      p.put("credential.bundles.jks.issuer-encryption.key.key-password", TestKeys.PASSWORD);
+      p.put("credential.bundles.jks.issuer-encryption.store.location", keys.directory().resolve("encryption.p12").toUri().toString());
+      p.put("credential.bundles.jks.issuer-encryption.store.password", TestKeys.PASSWORD);
+      p.put("credential.bundles.jks.issuer-encryption.store.type", "PKCS12");
+    }
     if (sandbox) SwedenConnectSandbox.apply(p, keys, idpBase);
     if (syntheticSandbox != null) syntheticSandbox.apply(p, keys);
     StandardEnvironment env = new StandardEnvironment();

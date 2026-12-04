@@ -23,8 +23,12 @@ public final class CrlCommand {
     if (bytes.length == 0 || bytes.length > MAX_BYTES) throw new IllegalArgumentException();
     var crls = PassportVerifier.loadCrls(new ByteArrayInputStream(bytes));
     if (crls.isEmpty() || crls.size() > 32) throw new IllegalArgumentException();
-    // Share the passport verifier's scope, key-usage and signature validation.
-    new PassportVerifier(trust, crls, clock);
+    // Only the candidate can establish trust. The protected, installed predecessor supplies
+    // issuer, number and timestamps for rollback detection even if its key has been withdrawn.
+    if (current) {
+      var approved = new PassportVerifier(trust, crls, clock).permittedCrls();
+      if (approved.size() != crls.size()) throw new IllegalArgumentException("Candidate includes a withdrawn CRL");
+    }
     var result = new HashMap<String, Entry>();
     long now = clock.instant().getEpochSecond();
     for (var crl : crls) {

@@ -65,6 +65,12 @@ class AuthorityTests(unittest.TestCase):
     def call(self, event):
         with patch('authority.store', return_value=self.authority): return public_handler(event, None)
 
+    def test_json_receipt_identifies_committed_revocation_on_retry(self):
+        for _ in range(2):
+            result = self.call(self.event())
+            self.assertEqual(200, result['statusCode'])
+            self.assertEqual({'credential':self.credential,'state':'REVOKED'}, json.loads(result['body']))
+
     def test_wrong_token_and_unknown_id_never_write(self):
         self.assertEqual(400, self.call(self.event(token='z'*43))['statusCode'])
         self.assertEqual(400, self.call(self.event(credential='b'*64))['statusCode'])

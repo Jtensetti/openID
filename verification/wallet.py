@@ -12,7 +12,7 @@ import subprocess
 import threading
 import time
 from datetime import date, datetime, timedelta, timezone
-from identity import IdentityVault, VerifiedDocument, sqlite_key_history
+from identity import IdentityVault, VerifiedDocument, sqlite_key_history, passport_evidence, current_passport_policy
 import acceptance_journal
 from federation_parties import SANDBOX_PARTIES, sandbox_purpose, sandbox_identity
 
@@ -40,6 +40,23 @@ class SecurityCodeError(ValueError):
 def security_code(value):
     if not isinstance(value, str) or not re.fullmatch('[0-9]{6}', value): raise ValueError('security code format')
     return value
+
+def needs_code_binding(action, verification):
+    return action == 'set-pin' or (action in ('approve', 'sign') and verification == 'pin')
+
+
+def execution_bytes(raw, envelope, request):
+    """Match the native holder transcript. Only the original challenge is retained."""
+    if not needs_code_binding(envelope['action'], envelope.get('verification')):
+        if any(field in request for field in ('pin', 'newPin', 'codeNonce')):
+            raise ValueError('unexpected code fields')
+        return raw
+    nonce = request.get('codeNonce')
+    if envelope['version'] != 2 or not isinstance(nonce, str) or not re.fullmatch('[0-9a-f]{64}', nonce):
+        raise ValueError('signed security code required')
+    fields = [security_code(request[k]).encode('ascii') if k in request else b'' for k in ('pin', 'newPin')]
+    return b'Tjipp-Wallet-Code-v2\0' + raw + b'\0' + bytes.fromhex(nonce) + b'\0' + b'\0'.join(fields)
+
 
 def weak_security_code(code, birth_mrz=None):
     """Codes a thief tries first: one digit, runs, repeated patterns and the passport birth date."""
@@ -113,6 +130,7 @@ class Wallet:
         self.document_links_enabled = True  # SQLite pilot; PostgreSQL has a separate schema/approval path.
         self.vault = IdentityVault(self.path.with_suffix('.identity-key'), runner=vault_runner)
         with self.transaction() as db:
+            upgrading = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='credentials'").fetchone()
             db.executescript('''
                 CREATE TABLE IF NOT EXISTS credentials (
                     id TEXT PRIMARY KEY, public_key TEXT UNIQUE NOT NULL,
@@ -131,6 +149,11 @@ class Wallet:
                     credential TEXT PRIMARY KEY REFERENCES credentials(id),
                     person TEXT NOT NULL REFERENCES persons(id), version TEXT UNIQUE NOT NULL,
                     sealed TEXT NOT NULL, verified INTEGER NOT NULL, document_expires INTEGER NOT NULL);
+                CREATE TABLE IF NOT EXISTS passport_evidence (
+                    credential TEXT PRIMARY KEY REFERENCES profiles(credential) ON DELETE CASCADE,
+                    policy TEXT NOT NULL, signer_key TEXT NOT NULL, anchor_key TEXT NOT NULL,
+                    cms_digest TEXT NOT NULL, cms_signature TEXT NOT NULL, signer_signature TEXT NOT NULL, anchor_signature TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS passport_issuance (id INTEGER PRIMARY KEY CHECK(id=1), policy TEXT NOT NULL, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)));
                 CREATE TABLE IF NOT EXISTS document_links (
                     document_tag TEXT PRIMARY KEY, person TEXT NOT NULL REFERENCES persons(id));
                 CREATE TABLE IF NOT EXISTS retired_documents (document_tag TEXT PRIMARY KEY);
@@ -161,6 +184,7 @@ class Wallet:
                     document_expires INTEGER NOT NULL, purged INTEGER NOT NULL);
             ''')
             db.execute('CREATE TABLE IF NOT EXISTS biometric_failures (document_tag TEXT NOT NULL, time INTEGER NOT NULL)')
+            db.execute("INSERT OR IGNORE INTO passport_issuance VALUES(1,?,?)", ('60607fd9358f61e1b51d13448638eb2a37d3149285c7121610181a1237f2fcd0', 0 if upgrading else 1))
             db.execute('CREATE TABLE IF NOT EXISTS enrollment_quarantine (id INTEGER PRIMARY KEY CHECK(id=1), until_epoch INTEGER NOT NULL CHECK(until_epoch>=0))')
             # Security code: HMAC with the separate identity key; the database alone does not reveal the 6 digits.
             db.execute('''CREATE TABLE IF NOT EXISTS security_codes (credential TEXT PRIMARY KEY REFERENCES credentials(id),
@@ -284,6 +308,10 @@ class Wallet:
                 sealed = self.vault.crypt('seal', ident, person_id, document.profile())
                 db.execute('INSERT INTO profiles VALUES(?,?,?,?,?,?)',
                     (ident, person_id, secrets.token_hex(32), json.dumps(sealed), int(self.clock()), expiry))
+                evidence = passport_evidence(document.evidence)
+                db.execute('INSERT INTO passport_evidence VALUES(?,?,?,?,?,?,?,?)',
+                           (ident, evidence['policy'], evidence['signerKey'], evidence['anchorKey'], evidence['cmsDigest'],
+                            evidence['cmsSignature'], evidence['signerSignature'], evidence['anchorSignature']))
                 if getattr(self, 'document_links_enabled', False):
                     db.execute('INSERT INTO profile_documents VALUES(?,?)', (ident, tag))
             # Recheck after profile encryption; expiry during work must roll back
@@ -331,6 +359,9 @@ class Wallet:
         profile = db.execute('SELECT * FROM profiles WHERE credential=?', (ident,)).fetchone()
         if test_beta and profile is None: raise ValueError('verified passport required')
         if profile is not None:
+            proof = db.execute('SELECT policy FROM passport_evidence WHERE credential=?', (ident,)).fetchone()
+            if proof is None or proof['policy'] != current_passport_policy():
+                raise ValueError('new passport proof required')
             if db.execute('''SELECT 1 FROM retired_documents r JOIN profile_documents p
                              ON r.document_tag=p.document_tag WHERE p.credential=?''', (ident,)).fetchone():
                 raise ValueError('replaced document cannot be reused')
@@ -410,6 +441,9 @@ class Wallet:
     def enrollment_open(self, db):
         if getattr(self, 'test_beta_deadline', False) and self.clock() >= TEST_BETA_END:
             raise EnrollmentQuarantine('test beta has ended')
+        control = db.execute('SELECT policy,enabled FROM passport_issuance WHERE id=1').fetchone()
+        if not control or not control['enabled'] or control['policy'] != current_passport_policy():
+            raise EnrollmentQuarantine('passport issuance is on hold')
         row = db.execute('SELECT until_epoch FROM enrollment_quarantine WHERE id=1').fetchone()
         if row is not None and row['until_epoch'] > self.clock():
             raise EnrollmentQuarantine('enrollment paused after restore')
@@ -545,6 +579,8 @@ class Wallet:
             if signing and action != 'inspect': payload['signMessage'] = self.federation_sign_message(target)
             # The holder's signed consent names the verification the service asked for.
             if federation and self.federation_level(target) == 'pin' and action != 'inspect': payload['verification'] = 'pin'
+            if needs_code_binding(action, payload.get('verification')):
+                payload['version'] = 2
             raw = json.dumps(payload, sort_keys=True, separators=(',', ':')).encode()
             self.store_challenge(db, challenge, raw, payload, expires, federation)
             return {'id': challenge, 'signingInput': base64.b64encode(raw).decode()}
@@ -559,7 +595,7 @@ class Wallet:
 
     def execute(self, request):
         if (not isinstance(request, dict) or not {'challengeId', 'signature'} <= set(request)
-                or set(request) - {'challengeId', 'signature', 'pin', 'newPin'}): raise ValueError('fields')
+                or set(request) - {'challengeId', 'signature', 'pin', 'newPin', 'codeNonce'}): raise ValueError('fields')
         challenge = identifier(request['challengeId'])
         failure = None
         with self.lock:
@@ -573,7 +609,8 @@ class Wallet:
             with self.transaction() as db:
                 row = self.credential(db, ident)
                 if pending['expires'] <= self.clock(): raise ValueError('challenge unavailable')
-                self.crypto('verify', publicKey=row['public_key'], payload=base64.b64encode(pending['payload']).decode(), signature=signature)
+                signed = execution_bytes(pending['payload'], payload, request)
+                self.crypto('verify', publicKey=row['public_key'], payload=base64.b64encode(signed).decode(), signature=signature)
                 if action in ('approve', 'sign', 'reject'):
                     self.active(db, ident)
                     decision = 'REJECTED' if action == 'reject' else 'APPROVED'
