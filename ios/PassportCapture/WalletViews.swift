@@ -505,7 +505,9 @@ struct SettingsView: View {
                         DisclosureGroup("Spara din spärrkod") {
                             Text("Spara koden på en säker plats utanför telefonen. Den kan bara spärra ditt ID, aldrig aktivera eller återställa det.")
                             Text(proof.code).font(.caption.monospaced()).textSelection(.enabled)
-                            Link("Öppna spärrsidan", destination: RevocationProof.endpoint)
+                            if let endpoint = try? RevocationProof.endpoint {
+                                Link("Öppna spärrsidan", destination: endpoint)
+                            }
                         }
                     }
                     if model.canForgetCredential {
@@ -730,7 +732,9 @@ struct RecoveryView: View {
         TjippPage(title: "Förlorad telefon", showsBrand: false) {
             TjippSection("Spärra först") {
                 Text("Har du sparat din spärrkod kan du spärra dygnet runt från en annan telefon eller dator. Saknar du koden, kontakta pilotens operatör. Att radera appen spärrar inte ditt ID.")
-                Link("Öppna spärrsidan", destination: RevocationProof.endpoint)
+                if let endpoint = try? RevocationProof.endpoint {
+                    Link("Öppna spärrsidan", destination: endpoint)
+                }
             }
             TjippSection("Ny telefon") { Text("Installera appen och registrera dig på nytt med passet. Appen visar när ditt test-ID är aktiverat. Nyckeln kan inte flyttas mellan telefoner eller återställas från en säkerhetskopia.") }
         }.navigationTitle("Förlorad telefon")

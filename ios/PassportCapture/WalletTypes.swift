@@ -174,7 +174,15 @@ struct WalletSnapshot: Decodable {
 struct RevocationProof: Codable {
     let origin: String
     let code: String
-    static let endpoint = URL(string: "https://o86p8fy3h6.execute-api.eu-north-1.amazonaws.com/revoke")!
+    static var endpoint: URL {
+        get throws { try endpoint(in: Bundle.main.infoDictionary ?? [:]) }
+    }
+    static func endpoint(in info: [String: Any]) throws -> URL {
+        guard let text = info["TjippRevocationURL"] as? String, let url = URL(string: text),
+              url.scheme == "https", url.host != nil, url.path == "/revoke", url.port == nil,
+              url.user == nil, url.password == nil, url.query == nil, url.fragment == nil else { throw WalletError.configuration }
+        return url
+    }
     func validate(for credentialID: String) throws {
         guard origin == ServerConfiguration.betaOrigin,
               code.hasPrefix(credentialID + "."),
@@ -200,12 +208,28 @@ struct PassportIdentity: Decodable {
 struct DeviceChallenge: Decodable {
     let id: String
     let signingInput: String
+    static func usesCode(_ action: String, _ verification: String?) -> Bool {
+        action == "set-pin" || (["approve", "sign"].contains(action) && verification == "pin")
+    }
+    static func codeBytes(_ challenge: Data, nonce: Data, codes: [String: String]) throws -> Data {
+        guard nonce.count == 32, Set(codes.keys).isSubset(of: ["pin", "newPin"]),
+              codes.values.allSatisfy(SecurityCode.valid) else { throw WalletError.rejected }
+        var result = Data("Tjipp-Wallet-Code-v2\0".utf8)
+        result.append(challenge)
+        result.append(0)
+        result.append(nonce)
+        result.append(0)
+        result.append(contentsOf: (codes["pin"] ?? "").utf8)
+        result.append(0)
+        result.append(contentsOf: (codes["newPin"] ?? "").utf8)
+        return result
+    }
     // Sign only the request details shown to the user.
     func validatedBytes(configuration: ServerConfiguration, credentialID: String, action: String,
                         request: WalletRequest?, inspectID: String? = nil, now: TimeInterval = Date().timeIntervalSince1970) throws -> Data {
         guard let bytes = Data(base64Encoded: signingInput), bytes.count <= 4096 else { throw WalletError.rejected }
         let value = try JSONDecoder().decode(SigningEnvelope.self, from: bytes)
-        guard value.version == 1, value.origin == configuration.origin, value.credentialId == credentialID,
+        guard value.version == (Self.usesCode(action, request?.verification) ? 2 : 1), value.origin == configuration.origin, value.credentialId == credentialID,
               value.action == action, value.challengeId == id, value.requestId == (request?.id ?? inspectID),
               value.expiresAt > now, value.expiresAt <= now + 90,
               value.relyingParty == request?.relyingParty, value.purpose == request?.purpose,

@@ -14,12 +14,29 @@ final class WalletHTTP {
         session = URLSession(configuration: configuration, delegate: NoRedirect(), delegateQueue: nil)
     }
 
+    static func hasReleasePins(for host: String, info: [String: Any] = Bundle.main.infoDictionary ?? [:]) -> Bool {
+        guard let ats = info["NSAppTransportSecurity"] as? [String: Any],
+              let domains = ats["NSPinnedDomains"] as? [String: [String: Any]],
+              let entries = domains[host]?["NSPinnedLeafIdentities"] as? [[String: String]] else { return false }
+        let pins = entries.compactMap { entry -> Data? in
+            guard let text = entry["SPKI-SHA256-BASE64"], let data = Data(base64Encoded: text),
+                  data.count == 32 else { return nil }
+            return data
+        }
+        return pins.count == entries.count && Set(pins).count >= 2
+    }
+
     deinit { session.invalidateAndCancel() }
 
-    func send(_ request: URLRequest, limit: Int) async throws -> (Data, Int) {
+    func send(_ request: URLRequest, limit: Int, revocation: Bool = false) async throws -> (Data, Int) {
         guard let url = request.url, url.scheme == "https", request.httpMethod == "POST", limit > 0 else {
             throw WalletError.rejected
         }
+        #if !targetEnvironment(simulator) || !DEBUG
+        let authority = try RevocationProof.endpoint
+        guard let host = url.host?.lowercased(), Self.hasReleasePins(for: host),
+              revocation ? url == authority : host != authority.host?.lowercased() else { throw WalletError.configuration }
+        #endif
         try Task.checkCancellation()
         let (stream, response) = try await session.bytes(for: request)
         // Cancel the transfer on every exit, including rejected headers and oversized chunked responses.

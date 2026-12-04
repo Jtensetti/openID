@@ -371,3 +371,19 @@ Tidigare anslutning kan alltid väljas igen; detta är inte spärr eller raderin
 Pågående signerade skrivningar och passfångst måste avslutas före byte. En
 statusläsning får avbrytas. `WalletRecoveryTests` provar bevarat material,
 separata namnrymder, nekad origin, ombyte och skrivgränser.
+
+## Signerade kodval och transportnycklar
+
+Server och app använder version 2 för att sätta eller byta kod och för godkännanden som kräver kod. Appen lägger till 32 slumpbyte vid varje signering. Koden och slumpvärdet skickas endast i det TLS-skyddade slutanropet. Äldre appar kan fortfarande läsa status och spärra. Uppgradera servern innan nya kodoperationer öppnas.
+
+En fysisk release kräver minst två olika, förvaltade EC-nycklar per aktiv värd. Verifiera den aktiva nyckeln genom driftens nyckelförvaltare och provkör reservnyckeln på en separat testadress. Samla deras **publika** nycklar i PEM-format. Kör från appkatalogen, med ett nytt utdatafilnamn:
+
+```sh
+python3 scripts/transport_pins.py prepare PassportCapture/Info.plist /tmp/TjippRelease.plist \
+  --host api.folkidentitet.se wallet-active.pub wallet-standby.pub \
+  --retired api.openid.tensetti.io \
+  --host revoke.example.org revoke-active.pub revoke-standby.pub \
+  --revocation-url https://revoke.example.org/revoke
+```
+
+Ersätt exempeladressen med den oberoende spärrmyndighetens verifierade adress. Ange `--retired` endast för en avvecklad miljö. En privat parningsvärd behöver ett eget `--host`. Ange `INFOPLIST_FILE=/tmp/TjippRelease.plist` i arkivbygget. Byggsteget kontrollerar appens färdiga Info.plist. ATS kontrollerar serverns certifikatkedja och dess publika lövnyckel. Under rotation måste en publicerad appversion redan känna igen nästa nyckel innan servern byter. Prova först reservnyckeln, separat spärr och återställning med en testidentitet.

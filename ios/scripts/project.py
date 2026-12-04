@@ -35,7 +35,12 @@ for key,name in sets.items():
         deps=ref('dep/'+key)+','
     producttype={'app':'application','unit':'bundle.unit-test','ui':'bundle.ui-testing'}[key]
     packages=f'packageProductDependencies = ({ref("nfcproduct")},);' if key=='app' else ''
-    add('target/'+key,f'isa = PBXNativeTarget; buildConfigurationList = {ref("configlist/"+key)}; buildPhases = ({ref("sources/"+key)},{ref("frameworks/"+key)},{ref("resources/"+key)},); buildRules = (); dependencies = ({deps}); name = {name}; {packages} productName = {name}; productReference = {ref("product/"+key)}; productType = "com.apple.product-type.{producttype}";')
+    pinphase = ''
+    if key == 'app':
+        check = 'if [ "$PLATFORM_NAME" = iphoneos ] && [ "$CONFIGURATION" = Release ]; then /usr/bin/python3 "$SRCROOT/scripts/transport_pins.py" verify "$TARGET_BUILD_DIR/$INFOPLIST_PATH"; fi'
+        add('pincheck', f'isa = PBXShellScriptBuildPhase; buildActionMask = 2147483647; files = (); inputPaths = ("$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)", "$(SRCROOT)/scripts/transport_pins.py",); outputPaths = (); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/sh; shellScript = {quoted(check)};')
+        pinphase = ref('pincheck')+','
+    add('target/'+key,f'isa = PBXNativeTarget; buildConfigurationList = {ref("configlist/"+key)}; buildPhases = ({ref("sources/"+key)},{ref("frameworks/"+key)},{ref("resources/"+key)},{pinphase}); buildRules = (); dependencies = ({deps}); name = {name}; {packages} productName = {name}; productReference = {ref("product/"+key)}; productType = "com.apple.product-type.{producttype}";')
     for config in ['Debug','Release']:
         settings='IPHONEOS_DEPLOYMENT_TARGET = 16.0; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; CLANG_ENABLE_MODULES = YES; CODE_SIGN_STYLE = Automatic; TARGETED_DEVICE_FAMILY = 1; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; '
         settings+=f'PRODUCT_BUNDLE_IDENTIFIER = se.openid.{name}; PRODUCT_NAME = "$(TARGET_NAME)"; '

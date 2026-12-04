@@ -1,5 +1,6 @@
 import SwiftUI
 import LocalAuthentication
+import Security
 
 @MainActor final class WalletModel: ObservableObject {
     @Published private(set) var configuration: ServerConfiguration?
@@ -219,14 +220,15 @@ import LocalAuthentication
                 defer { auth.invalidate(); if generation == epoch { operationContext = nil } }
                 guard try await auth.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Spärra ditt ID permanent") else { throw WalletError.cancelled }
                 try Task.checkCancellation(); guard generation == epoch else { return }
-                var request = URLRequest(url: RevocationProof.endpoint)
+                var request = URLRequest(url: try RevocationProof.endpoint)
                 request.httpMethod = "POST"; request.timeoutInterval = 20
                 request.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 request.setValue("application/json", forHTTPHeaderField: "Accept")
                 request.httpBody = try JSONSerialization.data(withJSONObject: ["credential": credential.id, "token": proof.token, "confirm": true])
-                let (_, status) = try await WalletHTTP().send(request, limit: 4096)
+                let (data, status) = try await WalletHTTP().send(request, limit: 4096, revocation: true)
                 try Task.checkCancellation(); guard generation == epoch else { return }
-                guard status == 200 else { throw WalletError.unavailable }
+                guard status == 200, let receipt = try JSONSerialization.jsonObject(with: data) as? [String: String],
+                      receipt["credential"] == credential.id, receipt["state"] == "REVOKED" else { throw WalletError.unavailable }
                 confirmedRevocationID = credential.id
                 snapshot = nil; focusedRequest = nil
                 statusMessage = "Ditt ID är spärrat permanent. Under Inställningar kan du nu ta bort den spärrade nyckeln och sedan registrera ett nytt ID med passet."
@@ -273,9 +275,18 @@ import LocalAuthentication
                 }
                 defer { if !["snapshot", "inspect"].contains(action) { auth.invalidate() } }
                 try Task.checkCancellation(); guard generation == epoch else { return }
-                let signature = try vault.sign(bytes, credential: credential, context: auth)
-                var body: [String: Any] = ["challengeId": challenge.id, "signature": signature.base64EncodedString()]
-                for (key, value) in extra { body[key] = value }
+                var signed = bytes
+                var body: [String: Any] = ["challengeId": challenge.id]
+                if DeviceChallenge.usesCode(action, request?.verification) {
+                    var random = [UInt8](repeating: 0, count: 32)
+                    guard SecRandomCopyBytes(kSecRandomDefault, random.count, &random) == errSecSuccess else {
+                        throw WalletError.rejected
+                    }
+                    signed = try DeviceChallenge.codeBytes(bytes, nonce: Data(random), codes: extra)
+                    body["codeNonce"] = random.map { String(format: "%02x", $0) }.joined()
+                    for (key, value) in extra { body[key] = value }
+                } else if !extra.isEmpty { throw WalletError.rejected }
+                body["signature"] = try vault.sign(signed, credential: credential, context: auth).base64EncodedString()
                 let result = try await api.post("/wallet/execute", body: body, as: WalletSnapshot.self)
                 try result.validate(for: credential.id)
                 try Task.checkCancellation(); guard generation == epoch else { return }

@@ -2,6 +2,16 @@ import XCTest
 @testable import PassportCapture
 
 final class WalletSecurityTests: XCTestCase {
+    func testSecurityCodeTranscript() throws {
+        let nonce = Data(repeating: 0xb1, count: 32)
+        let raw = Data("fixture".utf8)
+        var expected = Data("Tjipp-Wallet-Code-v2\0fixture\0".utf8)
+        expected.append(nonce)
+        expected.append(contentsOf: [0, 0])
+        expected.append(contentsOf: "482917".utf8)
+        XCTAssertEqual(try DeviceChallenge.codeBytes(raw, nonce: nonce, codes: ["newPin": "482917"]), expected)
+        XCTAssertThrowsError(try DeviceChallenge.codeBytes(raw, nonce: Data(), codes: ["newPin": "482917"]))
+    }
     func testRegistrationAcceptsOnlyBoundTestActivationAndLegacyPending() throws {
         let id = String(repeating: "a", count: 64)
         var result: [String: Any] = ["checksPassed": true, "issuanceEnabled": false,
@@ -90,7 +100,7 @@ final class WalletSecurityTests: XCTestCase {
     }
     func testSecurityCodeLevelIsPartOfTheSignedConsent() {
         let high = WalletRequest(id: requestID, relyingParty: request.relyingParty, purpose: request.purpose, code: request.code, expiresAt: 1100, verification: "pin")
-        XCTAssertNoThrow(try envelope(["verification": "pin"]).validatedBytes(configuration: config, credentialID: ident, action: "approve", request: high, now: now))
+        XCTAssertNoThrow(try envelope(["version": 2, "verification": "pin"]).validatedBytes(configuration: config, credentialID: ident, action: "approve", request: high, now: now))
         XCTAssertThrowsError(try envelope().validatedBytes(configuration: config, credentialID: ident, action: "approve", request: high, now: now))
         XCTAssertThrowsError(try envelope(["verification": "pin"]).validatedBytes(configuration: config, credentialID: ident, action: "approve", request: request, now: now))
     }
@@ -206,10 +216,12 @@ final class WalletSecurityTests: XCTestCase {
             XCTAssertThrowsError(try RevocationProof(origin: ServerConfiguration.betaOrigin, code: invalid).validate(for: ident))
         }
     }
-    func testRevocationProofIsNotPutInEndpointURL() {
-        XCTAssertEqual(RevocationProof.endpoint.scheme, "https")
-        XCTAssertNil(RevocationProof.endpoint.query)
-        XCTAssertNil(RevocationProof.endpoint.fragment)
+    func testRevocationProofIsNotPutInEndpointURL() throws {
+        let endpoint = try RevocationProof.endpoint(in: ["TjippRevocationURL": "https://authority.invalid/revoke"])
+        XCTAssertNil(endpoint.query)
+        XCTAssertNil(endpoint.fragment)
+        XCTAssertThrowsError(try RevocationProof.endpoint(in: [:]))
+        XCTAssertThrowsError(try RevocationProof.endpoint(in: ["TjippRevocationURL": "https://authority.invalid/revoke?code=1"]))
     }
     @MainActor func testRevocationMayInterruptStatusButNeverAnUnconfirmedDecision() {
         XCTAssertTrue(WalletModel.canInterruptForRevocation("snapshot"))
