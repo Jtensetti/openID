@@ -7,6 +7,7 @@ import ast
 import base64
 import binascii
 import ctypes
+import errno
 import hashlib
 import importlib.util
 import io
@@ -218,10 +219,15 @@ def elf_imports(path):
             sections=[struct.unpack_from('<IIQQQQIIQQ',raw,offset+n*64) for n in range(count)]
             imports=set()
             for sec in sections:
-                if sec[1]!=11: continue
+                if sec[1] not in (6,11): continue
                 strings=sections[sec[6]]
                 start,end=strings[4],strings[4]+strings[5]
-                if sec[9]!=24 or end>len(raw): raise ValueError('invalid dynamic symbols')
+                if end>len(raw): raise ValueError('invalid ELF dynamic string table')
+                # The dynamic string table includes dependencies, SONAME and exported/imported symbols.
+                if raw.find(b'libseccomp',start,end)>=0 or raw.find(b'seccomp_init\0',start,end)>=0:
+                    raise ValueError('libseccomp dependency or ABI found: '+str(path))
+                if sec[1]!=11: continue
+                if sec[9]!=24: raise ValueError('invalid dynamic symbols')
                 for at in range(sec[4],sec[4]+sec[5],24):
                     name,info,other,index,value,size=struct.unpack_from('<IBBHQQ',raw,at)
                     if index!=0 or not name: continue
@@ -230,6 +236,45 @@ def elf_imports(path):
                     symbol=raw[start+name:stop].decode('utf-8')
                     if symbol in SYMBOLS or 'from_chars' in symbol: imports.add(symbol)
             return imports
+
+
+def check_gconv():
+    libc = ctypes.CDLL(None, use_errno=True)
+    ptr = ctypes.c_char_p
+    size = ctypes.c_size_t
+    handle = ctypes.c_void_p
+    libc.iconv_open.argtypes = [ptr, ptr]
+    libc.iconv_open.restype = handle
+    libc.iconv_close.argtypes = [handle]
+    libc.iconv.argtypes = [handle, ctypes.POINTER(ptr), ctypes.POINTER(size),
+                           ctypes.POINTER(ptr), ctypes.POINTER(size)]
+    libc.iconv.restype = size
+    unavailable = handle(-1).value
+    for target, source in [(b'UTF-8', b'CP949'), (b'UTF-8', b'ISO-2022-CN-EXT'),
+                           (b'IBM1390', b'UCS-4'), (b'IBM1399', b'UCS-4')]:
+        conversion = libc.iconv_open(target, source)
+        if conversion != unavailable:
+            libc.iconv_close(conversion)
+            raise ValueError('retired glibc converter available: '+source.decode()+' -> '+target.decode())
+        if ctypes.get_errno() != errno.EINVAL:
+            raise ValueError('could not verify glibc converter removal')
+    name = 'Åsa Öberg'
+    for source, target in [('UTF-8', 'UTF-16LE'), ('UTF-16LE', 'UTF-8')]:
+        original = name.encode(source)
+        expected = name.encode(target)
+        conversion = libc.iconv_open(target.encode(), source.encode())
+        if conversion == unavailable:
+            raise ValueError('required Unicode converter unavailable')
+        try:
+            buffer = ctypes.create_string_buffer(64)
+            src, dst = ptr(original), ctypes.cast(buffer, ptr)
+            remaining, free = size(len(original)), size(len(buffer))
+            count = libc.iconv(conversion, ctypes.byref(src), ctypes.byref(remaining),
+                               ctypes.byref(dst), ctypes.byref(free))
+            if count != 0 or remaining.value or buffer.raw[:len(buffer)-free.value] != expected:
+                raise ValueError('ordinary Unicode conversion failed')
+        finally:
+            libc.iconv_close(conversion)
 
 
 def check_sources(directory):
@@ -355,6 +400,16 @@ def collect():
     sts=check_sts_transport();aws['sts']=sts['protocol']
     guards=check_network_transport()+check_sqlite_snapshot_boundary()+check_crypto_routes(Path('/app/verification'))
     guards.extend(sts['checks'])
+    check_gconv()
+    guards.append('retired_gconv_routes_absent')
+    try:
+        ctypes.CDLL('libseccomp.so.2')
+    except OSError as error:
+        if 'libseccomp.so.2: cannot open shared object file: No such file or directory' not in str(error):
+            raise
+    else:
+        raise ValueError('unused libseccomp library remains loadable')
+    guards.append('libseccomp_payload_absent')
     import locale
     if (os.environ.get('LC_ALL')!='C.UTF-8' or os.environ.get('LANGUAGE')!=''
             or locale.setlocale(locale.LC_MESSAGES) not in ('C','C.UTF-8')):

@@ -172,9 +172,11 @@ class ImageAuditTests(unittest.TestCase):
             def now(cls, tz=None):
                 return NOW
 
-        for case, expected in [('clean', 0), ('finding', 1), ('wrong-image', 2)]:
+        for case, expected in [('clean', 0), ('finding', 1), ('wrong-image', 2), ('changed-source', 2)]:
             with self.subTest(case=case), tempfile.TemporaryDirectory() as directory:
                 out = Path(directory) / 'evidence'
+                source_sha = ('f' * 64 if case == 'changed-source'
+                              else json.loads(audit.runtime_policy.POLICY.read_text())['sourceSHA256'])
                 value = report()
                 value['Metadata']['ImageID'] = IMAGE if case == 'wrong-image' else second_image
                 if case == 'finding':
@@ -203,7 +205,7 @@ class ImageAuditTests(unittest.TestCase):
                      patch.object(audit.platform, 'system', return_value='Linux'), \
                      patch.object(audit.platform, 'machine', return_value='x86_64'), \
                      patch.object(audit.subprocess, 'check_output', side_effect=[('a'*40)+'\n', TSV, json.dumps({'policySHA256':audit.digest(audit.runtime_policy.POLICY)})]), \
-                     patch.object(audit.runtime_policy,'source_fingerprint',return_value=json.loads(audit.runtime_policy.POLICY.read_text())['sourceSHA256']), \
+                     patch.object(audit.runtime_policy,'source_fingerprint',return_value=source_sha), \
                      patch.object(audit.component_advisories,'collect_runtime',return_value={}), \
                      patch.object(audit.component_advisories,'verify_runtime',return_value=True), \
                      patch.object(audit.component_advisories,'runtime_findings',return_value=[]), \
@@ -213,7 +215,7 @@ class ImageAuditTests(unittest.TestCase):
                     self.assertEqual(audit.audit(second_image, out), expected)
                 assessment = json.loads((out / 'assessment.json').read_text())
                 self.assertEqual(assessment['imageID'], second_image)
-                self.assertEqual(assessment['complete'], case != 'wrong-image')
+                self.assertEqual(assessment['complete'], case in ('clean', 'finding'))
                 self.assertEqual(assessment['passed'], case == 'clean')
                 self.assertEqual(json.loads((out / 'trivy-os.json').read_text()), value)
                 for name, sha in assessment['files'].items():
@@ -222,6 +224,12 @@ class ImageAuditTests(unittest.TestCase):
                     self.assertEqual(assessment['findingCount'], 1)
                 if case == 'wrong-image':
                     self.assertEqual(assessment['error'], 'report belongs to another image')
+                if case == 'changed-source':
+                    self.assertEqual(assessment['error'], 'runtime source changed since applicability review')
+                    evidence = json.loads((out / 'runtime-evidence.json').read_text())
+                    self.assertEqual((evidence['imageID'], evidence['sourceSHA256']), (second_image, source_sha))
+                    self.assertIs(evidence['vendorDisputesVerified'], False)
+                    self.assertFalse((out / 'applicability.json').exists())
 
     def test_server_images_use_the_locked_runtime_base(self):
         python = json.loads((audit.ROOT/'deployment/build/python-runtime.lock.json').read_text())

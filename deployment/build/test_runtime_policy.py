@@ -1,5 +1,8 @@
 from datetime import datetime,timezone
 from pathlib import Path
+import platform
+import shutil
+import subprocess
 import tempfile
 import unittest
 import runtime_policy as policy
@@ -11,6 +14,27 @@ NOW=datetime(2026,10,30,tzinfo=timezone.utc)
 
 
 class ApplicabilityTests(unittest.TestCase):
+    @unittest.skipUnless(platform.system()=='Linux' and platform.machine()=='x86_64' and shutil.which('cc'),
+                         'ELF fixtures require a Linux/amd64 compiler')
+    def test_inventory_rejects_seccomp_abi_and_dependency(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            provider=root/'libexample.so'
+            consumer=root/'consumer.so'
+            def library(target, source, *args):
+                subprocess.run(['cc','-shared','-fPIC','-o',str(target),'-x','c','-',*args],
+                               input=source,text=True,check=True)
+            library(provider,'int ordinary(void) { return 1; }')
+            self.assertIsNotNone(evidence.elf_imports(provider))
+            library(provider,'int seccomp_init(void) { return 1; }')
+            with self.assertRaisesRegex(ValueError,'libseccomp dependency or ABI'):
+                evidence.elf_imports(provider)
+            library(provider,'int ordinary(void) { return 1; }','-Wl,-soname,libseccomp.so.2')
+            library(consumer,'extern int ordinary(void); int use(void) { return ordinary(); }',
+                    '-L'+directory,'-lexample')
+            with self.assertRaisesRegex(ValueError,'libseccomp dependency or ABI'):
+                evidence.elf_imports(consumer)
+
     def setUp(self):
         self.policy={'format':1,'reviewed':'2026-10-30','reviewBefore':'2026-11-30','sourceSHA256':'a'*64,
             'removedPackages':['unused'],'advisories':[{'id':'CVE-TEST','package':'pkg','version':'1',

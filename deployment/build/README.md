@@ -180,8 +180,19 @@ PyTorchs medlevererade testprogram tas bort. FFmpegs videobakände är
 avstängd och ett explicit öppningsförsök ska nekas; JPEG/JP2-avkodningen
 provas separat. Databasklienten kräver TLS/SCRAM och nekar GSS/Kerberos.
 De få kvarvarande native-anropen kräver exakt bibliotekshash och dessa
-körningsskydd. Statisk symbolfrånvaro är stöd för den dokumenterade anropsanalysen,
+körningsskydd. När källkoden ändras sparar granskningen den exakta avbildningens
+körningsprov och källfingeravtryck i `runtime-evidence.json`. En ändrad källa
+stoppar klassificeringen av träffar tills den nya revisionen har bedömts.
+Statisk symbolfrånvaro är stöd för den dokumenterade anropsanalysen,
 inte ensam bevisning för att all kod är oåtkomlig.
+
+Arbetarprocessen installerar sitt systemanropsfilter direkt i Linux. Det
+oanvända användarbiblioteket libseccomp tas bort ur applikationsavbildningarna.
+Körningsprovet kontrollerar att biblioteket inte kan laddas och söker efter
+beroenden och dess initieringssymbol i avbildningens ELF-filer. Arbetarens
+ordinarie inneslutningsprov körs också. De pensionerade glibc-konverterarna
+för CP949, ISO-2022-CN-EXT, IBM1390 och IBM1399 tas bort. Ett prov kontrollerar
+de berörda konverteringsriktningarna och svenska tecken i UTF-8 och UTF-16LE.
 
 Python/Expat följs dessutom med Chainguards aktuella komponentfeed och
 CNA-poster från CVE-programmet. Detta är kompletterande upstreambevakning,
