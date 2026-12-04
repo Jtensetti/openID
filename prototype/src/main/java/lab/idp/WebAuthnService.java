@@ -32,7 +32,8 @@ public final class WebAuthnService {
         .identity(RelyingPartyIdentity.builder().id("localhost").name("openID — syntetisk labb").build())
         .credentialRepository(new Repository())
         .origins(Set.of(origin)).allowOriginPort(false).allowOriginSubdomain(false)
-        .preferredPubkeyParams(List.of(PublicKeyCredentialParameters.ES256, PublicKeyCredentialParameters.RS256))
+        .preferredPubkeyParams(lab.FederationCrypto.ecOnly() ? List.of(PublicKeyCredentialParameters.ES256)
+            : List.of(PublicKeyCredentialParameters.ES256, PublicKeyCredentialParameters.RS256))
         .attestationConveyancePreference(AttestationConveyancePreference.NONE)
         .allowUntrustedAttestation(true).validateSignatureCounter(true).build() : null;
   }
@@ -138,6 +139,13 @@ public final class WebAuthnService {
         .publicKeyCose(bytes(key.publicKeyCose())).signatureCount(key.signatureCount())
         .backupEligible(key.backupEligible()).backupState(key.backedUp()).build();
   }
+  private static boolean allowedCredential(RegisteredCredential credential) {
+    if (!lab.FederationCrypto.ecOnly()) return true;
+    try {
+      return credential.getParsedPublicKey() instanceof java.security.interfaces.ECPublicKey ec
+          && com.nimbusds.jose.jwk.Curve.P_256.equals(com.nimbusds.jose.jwk.Curve.forECParameterSpec(ec.getParams()));
+    } catch (java.security.GeneralSecurityException | java.io.IOException e) { return false; }
+  }
   private final class Repository implements CredentialRepository {
     @Override public Set<PublicKeyCredentialDescriptor> getCredentialIdsForUsername(String name) {
       Passkey key = registry.passkeys().get(name);
@@ -154,7 +162,7 @@ public final class WebAuthnService {
     }
     @Override public Set<RegisteredCredential> lookupAll(ByteArray id) {
       return registry.passkeys().values().stream().filter(k -> k.credentialId().equals(id.getBase64Url()))
-          .map(WebAuthnService::registered).collect(Collectors.toUnmodifiableSet());
+          .map(WebAuthnService::registered).filter(WebAuthnService::allowedCredential).collect(Collectors.toUnmodifiableSet());
     }
   }
 }

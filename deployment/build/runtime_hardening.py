@@ -63,7 +63,7 @@ def apply(policy):
     if torch.is_dir():
         paths.update(p for p in (torch/'test').rglob('*') if p.is_file() or p.is_symlink())
         paths.update(p for p in (torch/'bin').iterdir() if p.name.startswith('test_') or p.name.endswith('Test'))
-    for name in ('EUC-JISX0213.so','SHIFT_JISX0213.so'):
+    for name in ('EUC-JISX0213.so','SHIFT_JISX0213.so','UHC.so','ISO-2022-CN-EXT.so','IBM1390.so','IBM1399.so'):
         matches = list(Path('/usr/lib/x86_64-linux-gnu/gconv').glob(name))
         if len(matches)!=1: raise ValueError('expected gconv module absent: '+name)
         paths.update(matches)

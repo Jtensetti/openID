@@ -23,6 +23,7 @@ import org.bouncycastle.operator.jcajce.*;
 public final class TestDocumentSigner {
   private static final Provider BC = new BouncyCastleProvider();
   private final KeyPair authorityKey;
+  private final String signatureAlgorithm;
   private final X509Certificate authority;
   private final Clock clock;
 
@@ -33,6 +34,7 @@ public final class TestDocumentSigner {
 
   public TestDocumentSigner(Clock clock) throws Exception {
     this.clock = clock;
+    signatureAlgorithm = lab.FederationCrypto.ecOnly() ? "SHA256withECDSA" : "SHA256withRSA";
     authorityKey = key();
     Instant now = clock.instant();
     var name = new X500Name("CN=SYNTHETIC-ONLY document test CA");
@@ -43,7 +45,7 @@ public final class TestDocumentSigner {
     var ext = new JcaX509ExtensionUtils();
     b.addExtension(org.bouncycastle.asn1.x509.Extension.subjectKeyIdentifier, false, ext.createSubjectKeyIdentifier(authorityKey.getPublic()));
     authority = new JcaX509CertificateConverter().setProvider(BC).getCertificate(b.build(
-        new JcaContentSignerBuilder("SHA256withRSA").setProvider(BC).build(authorityKey.getPrivate())));
+        new JcaContentSignerBuilder(signatureAlgorithm).setProvider(BC).build(authorityKey.getPrivate())));
   }
 
   public Signed sign(byte[] document, String identity) throws Exception {
@@ -61,7 +63,7 @@ public final class TestDocumentSigner {
     b.addExtension(org.bouncycastle.asn1.x509.Extension.subjectKeyIdentifier, false, ext.createSubjectKeyIdentifier(signingKey.getPublic()));
     b.addExtension(org.bouncycastle.asn1.x509.Extension.authorityKeyIdentifier, false, ext.createAuthorityKeyIdentifier(authority));
     X509Certificate cert = new JcaX509CertificateConverter().setProvider(BC).getCertificate(b.build(
-        new JcaContentSignerBuilder("SHA256withRSA").setProvider(BC).build(authorityKey.getPrivate())));
+        new JcaContentSignerBuilder(signatureAlgorithm).setProvider(BC).build(authorityKey.getPrivate())));
     var attributes = new Hashtable<ASN1ObjectIdentifier, Attribute>();
     attributes.put(PKCSObjectIdentifiers.id_aa_signingCertificateV2, new Attribute(
         PKCSObjectIdentifiers.id_aa_signingCertificateV2,
@@ -69,7 +71,7 @@ public final class TestDocumentSigner {
     attributes.put(CMSAttributes.signingTime, new Attribute(CMSAttributes.signingTime, new DERSet(new org.bouncycastle.asn1.cms.Time(Date.from(now)))));
     var info = new JcaSignerInfoGeneratorBuilder(new JcaDigestCalculatorProviderBuilder().setProvider(BC).build())
         .setSignedAttributeGenerator(new DefaultSignedAttributeTableGenerator(new AttributeTable(attributes)))
-        .build(new JcaContentSignerBuilder("SHA256withRSA").setProvider(BC).build(signingKey.getPrivate()), cert);
+        .build(new JcaContentSignerBuilder(signatureAlgorithm).setProvider(BC).build(signingKey.getPrivate()), cert);
     var generator = new CMSSignedDataGenerator();
     generator.addSignerInfoGenerator(info);
     generator.addCertificates(new JcaCertStore(List.of(cert, authority)));
@@ -93,7 +95,7 @@ public final class TestDocumentSigner {
     if (!cert.getSubjectX500Principal().equals(new javax.security.auth.x500.X500Principal("CN=" + expectedIdentity))
         || cert.getBasicConstraints() != -1 || cert.getKeyUsage() == null || !cert.getKeyUsage()[0]
         || !"2.16.840.1.101.3.4.2.1".equals(signer.getDigestAlgOID())
-        || !Set.of("1.2.840.113549.1.1.1", "1.2.840.113549.1.1.11").contains(signer.getEncryptionAlgOID()))
+        || !documentAlgorithmAllowed(signer.getEncryptionAlgOID(), cert, trustedAuthority))
       throw new GeneralSecurityException("Signer or algorithm mismatch");
     cert.checkValidity(Date.from(at)); trustedAuthority.checkValidity(Date.from(at));
     var path = CertificateFactory.getInstance("X.509").generateCertPath(List.of(cert));
@@ -119,7 +121,20 @@ public final class TestDocumentSigner {
   private static void requireIdentity(String identity) {
     if (identity == null || !identity.matches("SYNTHETIC-[a-z]{1,32}")) throw new IllegalArgumentException("Synthetic signer required");
   }
-  private static KeyPair key() throws GeneralSecurityException {
+  private static boolean documentAlgorithmAllowed(String algorithm, X509Certificate signer, X509Certificate ca) {
+    if ("1.2.840.10045.4.3.2".equals(algorithm))
+      return signer.getPublicKey() instanceof java.security.interfaces.ECPublicKey
+          && (!lab.FederationCrypto.ecOnly() || ca.getPublicKey() instanceof java.security.interfaces.ECPublicKey
+              && "1.2.840.10045.4.3.2".equals(signer.getSigAlgOID()) && "1.2.840.10045.4.3.2".equals(ca.getSigAlgOID()));
+    return !lab.FederationCrypto.ecOnly() && signer.getPublicKey() instanceof java.security.interfaces.RSAPublicKey
+        && Set.of("1.2.840.113549.1.1.1", "1.2.840.113549.1.1.11").contains(algorithm);
+  }
+  private KeyPair key() throws GeneralSecurityException {
+    if ("SHA256withECDSA".equals(signatureAlgorithm)) {
+      var generator = KeyPairGenerator.getInstance("EC");
+      generator.initialize(new java.security.spec.ECGenParameterSpec("secp256r1"));
+      return generator.generateKeyPair();
+    }
     var generator = KeyPairGenerator.getInstance("RSA"); generator.initialize(3072); return generator.generateKeyPair();
   }
   private static BigInteger serial() { return new BigInteger(159, new SecureRandom()).add(BigInteger.ONE); }

@@ -7,10 +7,12 @@ import ast
 import base64
 import binascii
 import ctypes
+import errno
 import hashlib
 import importlib.util
 import io
 import json
+import lzma
 import mmap
 import os
 from pathlib import Path
@@ -110,10 +112,15 @@ def elf_imports(path):
             sections=[struct.unpack_from('<IIQQQQIIQQ',raw,offset+n*64) for n in range(count)]
             imports=set()
             for sec in sections:
-                if sec[1]!=11: continue
+                if sec[1] not in (6,11): continue
                 strings=sections[sec[6]]
                 start,end=strings[4],strings[4]+strings[5]
-                if sec[9]!=24 or end>len(raw): raise ValueError('invalid dynamic symbols')
+                if end>len(raw): raise ValueError('invalid ELF dynamic string table')
+                # The dynamic string table includes dependencies, SONAME and exported/imported symbols.
+                if raw.find(b'libseccomp',start,end)>=0 or raw.find(b'seccomp_init\0',start,end)>=0:
+                    raise ValueError('libseccomp dependency or ABI found: '+str(path))
+                if sec[1]!=11: continue
+                if sec[9]!=24: raise ValueError('invalid dynamic symbols')
                 for at in range(sec[4],sec[4]+sec[5],24):
                     name,info,other,index,value,size=struct.unpack_from('<IBBHQQ',raw,at)
                     if index!=0 or not name: continue
@@ -122,6 +129,45 @@ def elf_imports(path):
                     symbol=raw[start+name:stop].decode('utf-8')
                     if symbol in SYMBOLS: imports.add(symbol)
             return imports
+
+
+def check_gconv():
+    libc = ctypes.CDLL(None, use_errno=True)
+    ptr = ctypes.c_char_p
+    size = ctypes.c_size_t
+    handle = ctypes.c_void_p
+    libc.iconv_open.argtypes = [ptr, ptr]
+    libc.iconv_open.restype = handle
+    libc.iconv_close.argtypes = [handle]
+    libc.iconv.argtypes = [handle, ctypes.POINTER(ptr), ctypes.POINTER(size),
+                           ctypes.POINTER(ptr), ctypes.POINTER(size)]
+    libc.iconv.restype = size
+    unavailable = handle(-1).value
+    for target, source in [(b'UTF-8', b'CP949'), (b'UTF-8', b'ISO-2022-CN-EXT'),
+                           (b'IBM1390', b'UCS-4'), (b'IBM1399', b'UCS-4')]:
+        conversion = libc.iconv_open(target, source)
+        if conversion != unavailable:
+            libc.iconv_close(conversion)
+            raise ValueError('retired glibc converter available: '+source.decode()+' -> '+target.decode())
+        if ctypes.get_errno() != errno.EINVAL:
+            raise ValueError('could not verify glibc converter removal')
+    name = 'Åsa Öberg'
+    for source, target in [('UTF-8', 'UTF-16LE'), ('UTF-16LE', 'UTF-8')]:
+        original = name.encode(source)
+        expected = name.encode(target)
+        conversion = libc.iconv_open(target.encode(), source.encode())
+        if conversion == unavailable:
+            raise ValueError('required Unicode converter unavailable')
+        try:
+            buffer = ctypes.create_string_buffer(64)
+            src, dst = ptr(original), ctypes.cast(buffer, ptr)
+            remaining, free = size(len(original)), size(len(buffer))
+            count = libc.iconv(conversion, ctypes.byref(src), ctypes.byref(remaining),
+                               ctypes.byref(dst), ctypes.byref(free))
+            if count != 0 or remaining.value or buffer.raw[:len(buffer)-free.value] != expected:
+                raise ValueError('ordinary Unicode conversion failed')
+        finally:
+            libc.iconv_close(conversion)
 
 
 def check_sources(directory):
@@ -194,7 +240,10 @@ def collect():
         else: raise ValueError('unvalidated libc file mode reached')
     import pyexpat
     if pyexpat.EXPAT_VERSION!='expat_2.9.0': raise ValueError('Expat version needs review')
-    parser=pyexpat.ParserCreate();parser.Parse(b'<ok/>',True)
+    widths={key:value for key,value in pyexpat.features if key in ('sizeof(XML_Char)','sizeof(XML_LChar)')}
+    if widths!={'sizeof(XML_Char)':1,'sizeof(XML_LChar)':1}:
+        raise ValueError('embedded Expat character width changed')
+    parser=pyexpat.ParserCreate();parser.Parse('<namn>Åsa</namn>'.encode('utf-8'),True)
     try: parser.Parse(b'<again/>',True)
     except pyexpat.ExpatError: pass
     else: raise ValueError('XML parser reuse became available')
@@ -218,6 +267,26 @@ def collect():
         if set(aws.values())-{'json','rest-json'}: raise ValueError('new AWS XML protocol')
     sys.path.insert(0,'/app/verification')
     guards=check_network_transport()+check_sqlite_snapshot_boundary()
+    liblzma = ctypes.CDLL('liblzma.so.5')
+    liblzma.lzma_version_string.restype = ctypes.c_char_p
+    if liblzma.lzma_version_string() != b'5.8.5':
+        raise ValueError('unexpected liblzma runtime version')
+    sample = b'Tjipp synthetic archive\n' * 64
+    compressed = lzma.compress(sample, format=lzma.FORMAT_XZ,
+                               filters=[{'id': lzma.FILTER_X86}, {'id': lzma.FILTER_LZMA2}])
+    if lzma.decompress(compressed, format=lzma.FORMAT_XZ) != sample:
+        raise ValueError('ordinary liblzma round trip failed')
+    guards.append('liblzma_5_8_5_available')
+    check_gconv()
+    guards.append('retired_gconv_routes_absent')
+    try:
+        ctypes.CDLL('libseccomp.so.2')
+    except OSError as error:
+        if 'libseccomp.so.2: cannot open shared object file: No such file or directory' not in str(error):
+            raise
+    else:
+        raise ValueError('unused libseccomp library remains loadable')
+    guards.append('libseccomp_payload_absent')
     import locale
     if (os.environ.get('LC_ALL')!='C.UTF-8' or os.environ.get('LANGUAGE')!=''
             or locale.setlocale(locale.LC_MESSAGES) not in ('C','C.UTF-8')):
@@ -263,7 +332,7 @@ def collect():
     return {'format':1,'python':platform.python_version(),'architecture':platform.machine(),
         'policySHA256':hashlib.sha256((ROOT/'runtime-policy.json').read_bytes()).hexdigest(),
         'removedPackages':sorted(removal['packages']),'removedPathCount':len(paths),
-        'elfFiles':visited,'sensitiveImports':imports,'nativeFileSHA256':native_hashes,'awsProtocols':aws,'strictDecoderCalls':decoder_count,
+        'elfFiles':visited,'sensitiveImports':imports,'nativeFileSHA256':native_hashes,'expatCharacterWidths':widths,'awsProtocols':aws,'strictDecoderCalls':decoder_count,
         'alignedNewProbe':subprocess.run(['/checks/aligned-new'],timeout=10).returncode==0,
         'checks':['removed_payload','mail_modules_absent','gconv_absent','no_setid_or_filecaps',
             'strict_base64','temporary_directory_safe','resolver_search_disabled','fopen_mode_validated',

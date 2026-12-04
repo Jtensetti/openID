@@ -5,11 +5,29 @@ Ubuntu 24.04-maskin. Betavärden används inte för kompilering eller Dockerbygg
 Jobbet får endast läsa repot och har inga AWS-behörigheter, Apple-nycklar,
 betanycklar, personregister eller åtkomst till privata testnät.
 
-Byggkontexten kommer från `git archive HEAD`: bara versionshanterade filer
-följer med, utan Git-inloggning eller lokala filer. Dockerbaser, paket och
-modeller använder befintliga versions- och hashlås. Ingen ny tredjepartsaction
-eller utökad tokenbehörighet införs. Byggjobbet behöver internet för låsta
-beroenden; verifierar- och protokollproven körs utan externt nät.
+Källkoden hämtas med `git archive HEAD`. Dockerbaser, paket och modeller
+har versions- och hashlås. I den samlade körningen hämtar serverjobbet
+Mavens beroenden från Central och verifierar projektets SHA-256-lås. Det
+delar JAR-, POM- och Maven-metadata från sin separata beroendekatalog med
+pilotjobbet för samma revision. Artefakten sparas i ett dygn. GitHubs
+revisionslåsta nedladdningsaction kontrollerar arkivets digest. Pilotjobbet
+kompilerar källkoden på nytt med Maven i offlineläge och kontrollerar
+beroendegrafen och varje låst fil ännu en gång. Vid fristående bygge hämtar
+Maven sina beroenden direkt. Övriga byggberoenden hämtas över nätet.
+Verifierar- och protokollproven körs utan externt nät.
+
+## Debianpaket i applikationsavbildningarna
+
+Både verifieraren och registret använder samma officiella Pythonbas för Linux/amd64. Index och plattformsmanifest är låsta i [python-runtime.lock.json](python-runtime.lock.json). Basen ger glibc 2.41-12+deb13u5, APT 3.0.4 och zlib 1:1.3.dfsg+really1.3.1-1+deb13u1.
+
+Båda Dockerfilerna hämtar följande Debianpaket från innehållsadresserade ögonblicksbilder. Vid uppdatering ska SHA-256 verifieras mot Packages-indexet och dess signerade InRelease. OpenSSL, libzstd och shadow kommer från trixie-security. Det enskilda paketet liblzma5 kommer från Debian sid och kräver libc6 2.38 eller senare. Apt får ingen ny paketkälla. BuildKit kontrollerar sedan varje fil före installation. Paketen installeras utan nätverk före ordinarie härdning, licensinventering och skanning.
+
+| Källpaket | Version | Installerade binärpaket och motsvarande källa |
+| --- | --- | --- |
+| openssl | 3.5.10-1~deb13u1 | openssl, libssl3t64 och openssl-provider-legacy. [Debians källutgåva](https://snapshot.debian.org/package/openssl/3.5.10-1~deb13u1/) |
+| libzstd | 1.5.7+dfsg-1+deb13u1 | libzstd1. [Debians källutgåva](https://snapshot.debian.org/package/libzstd/1.5.7%2Bdfsg-1%2Bdeb13u1/) |
+| shadow | 1:4.17.4-2+deb13u1 | passwd och login.defs. [Debians källutgåva](https://snapshot.debian.org/package/shadow/1%3A4.17.4-2%2Bdeb13u1/) |
+| xz-utils | 5.8.5-1 | liblzma5. Byggprovet kontrollerar bibliotekets faktiska version samt komprimering och dekomprimering genom Python. [Debians källutgåva](https://snapshot.debian.org/package/xz-utils/5.8.5-1/) och [XZ-projektets säkerhetsmeddelanden](https://tukaani.org/xz/#security) |
 
 ## Bygg och hämta
 
@@ -160,15 +178,29 @@ PyTorchs medlevererade testprogram tas bort. FFmpegs videobakände är
 avstängd och ett explicit öppningsförsök ska nekas; JPEG/JP2-avkodningen
 provas separat. Databasklienten kräver TLS/SCRAM och nekar GSS/Kerberos.
 De få kvarvarande native-anropen kräver exakt bibliotekshash och dessa
-körningsskydd. Statisk symbolfrånvaro är stöd för den dokumenterade anropsanalysen,
+körningsskydd. När källkoden ändras sparar granskningen den exakta avbildningens
+körningsprov och källfingeravtryck i `runtime-evidence.json`. En ändrad källa
+stoppar klassificeringen av träffar tills den nya revisionen har bedömts.
+Statisk symbolfrånvaro är stöd för den dokumenterade anropsanalysen,
 inte ensam bevisning för att all kod är oåtkomlig.
+
+Arbetarprocessen installerar sitt systemanropsfilter direkt i Linux. Det
+oanvända användarbiblioteket libseccomp tas bort ur applikationsavbildningarna.
+Körningsprovet kontrollerar att biblioteket inte kan laddas och söker efter
+beroenden och dess initieringssymbol i avbildningens ELF-filer. Arbetarens
+ordinarie inneslutningsprov körs också. De pensionerade glibc-konverterarna
+för CP949, ISO-2022-CN-EXT, IBM1390 och IBM1399 tas bort. Ett prov kontrollerar
+de berörda konverteringsriktningarna och svenska tecken i UTF-8 och UTF-16LE.
 
 Python/Expat följs dessutom med Chainguards aktuella komponentfeed och
 CNA-poster från CVE-programmet. Detta är kompletterande upstreambevakning,
 inte ett påstående att Wolfi-paket finns i imagen. Nya/ändrade poster kräver
 ny bedömning. Granskade upstreamfynd behåller sina körningskontroller även
 när Wolfi backportar en fix; det ändrar inte vår installerade runtime.
-Python är 3.12.16, med inbäddad Expat 2.9.0. De öppna
+Python är 3.12.16, med inbäddad Expat 2.9.0. Provet läser den laddade
+modulens teckenbredder från pyexpat och kräver en byte för både XML_Char
+och XML_LChar. Det verifierar också ett vanligt UTF-8-dokument med svenska
+tecken. De öppna
 Expat-fynden bedöms mot JSON-gränserna, de låsta AWS-klienterna och Python-API:t;
 Java-SAML använder en annan parser. Det är inget generellt friskintyg för Expat.
 
@@ -201,6 +233,8 @@ betrodda checkouten. Bedömningar är inte oberoende attestation eller riskaccep
 
 Skanner och upstream-SBOM verifieras mot [trivy.lock.json](trivy.lock.json).
 Databasen och komponentfeedens index/arkiv får vara högst 24 timmar gamla.
+Om index och arkiv avser olika publiceringar hämtas båda en gång till med
+samma cacheparameter. En kvarstående avvikelse stoppar kontrollen.
 Ofullständighet och verktygsfel stoppar exporten. `pilot-image-inventory` och
 `cluster-os-inventory` behåller rådata, inventering, källor, prov och beslut
 i 90 dagar även vid fel. Kopierad Node/Temurin, inbäddade hjulbibliotek,

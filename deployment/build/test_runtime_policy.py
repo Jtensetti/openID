@@ -1,7 +1,14 @@
 from datetime import datetime,timezone
 from pathlib import Path
+import io
+import json
+import platform
+import shutil
+import subprocess
+import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 import runtime_policy as policy
 import runtime_evidence as evidence
 import runtime_hardening as hardening
@@ -11,6 +18,55 @@ NOW=datetime(2026,10,30,tzinfo=timezone.utc)
 
 
 class ApplicabilityTests(unittest.TestCase):
+    def test_vendor_snapshot_retry_rechecks_both_files_and_blocks_a_second_mismatch(self):
+        record={'id':'CGA-example','modified':'2026-10-30T00:00:00Z','schema_version':'1.7.5','affected':[]}
+        index=[{'id':record['id'],'modified':record['modified']}]
+        previous=[dict(index[0],modified='2026-10-29T00:00:00Z')]
+        buf=io.BytesIO()
+        with tarfile.open(fileobj=buf,mode='w:gz') as archive:
+            for name,value in [('all.json',index),('CGA-example.json',record)]:
+                body=json.dumps(value).encode()
+                member=tarfile.TarInfo(name);member.size=len(body)
+                archive.addfile(member,io.BytesIO(body))
+        for consistent in (True,False):
+            requests=[]
+            def fetch(name,limit,now):
+                requests.append(name)
+                if name.startswith('all.json'):
+                    value=index if '?' in name and consistent else previous
+                    return json.dumps(value).encode(),{'url':advisory.BASE+name}
+                return buf.getvalue(),{'url':advisory.BASE+name}
+            with self.subTest(consistent=consistent), patch.object(advisory,'fetch',side_effect=fetch):
+                if consistent:
+                    self.assertEqual(advisory.collect(set(),NOW)['recordCount'],1)
+                else:
+                    with self.assertRaises(advisory.FeedVersionMismatch):
+                        advisory.collect(set(),NOW)
+                suffix=f'?snapshot={int(NOW.timestamp())}'
+                self.assertEqual(requests,['all.json','chainguard-osv.tar.gz',
+                                           'all.json'+suffix,'chainguard-osv.tar.gz'+suffix])
+
+    @unittest.skipUnless(platform.system()=='Linux' and platform.machine()=='x86_64' and shutil.which('cc'),
+                         'ELF fixtures require a Linux/amd64 compiler')
+    def test_inventory_rejects_seccomp_abi_and_dependency(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            provider=root/'libexample.so'
+            consumer=root/'consumer.so'
+            def library(target, source, *args):
+                subprocess.run(['cc','-shared','-fPIC','-o',str(target),'-x','c','-',*args],
+                               input=source,text=True,check=True)
+            library(provider,'int ordinary(void) { return 1; }')
+            self.assertIsNotNone(evidence.elf_imports(provider))
+            library(provider,'int seccomp_init(void) { return 1; }')
+            with self.assertRaisesRegex(ValueError,'libseccomp dependency or ABI'):
+                evidence.elf_imports(provider)
+            library(provider,'int ordinary(void) { return 1; }','-Wl,-soname,libseccomp.so.2')
+            library(consumer,'extern int ordinary(void); int use(void) { return ordinary(); }',
+                    '-L'+directory,'-lexample')
+            with self.assertRaisesRegex(ValueError,'libseccomp dependency or ABI'):
+                evidence.elf_imports(consumer)
+
     def setUp(self):
         self.policy={'format':1,'reviewed':'2026-10-30','reviewBefore':'2026-11-30','sourceSHA256':'a'*64,
             'removedPackages':['unused'],'advisories':[{'id':'CVE-TEST','package':'pkg','version':'1',

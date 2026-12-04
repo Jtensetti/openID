@@ -22,6 +22,7 @@
     "libpam-modules-bin",
     "libpam-runtime",
     "libpam0g",
+    "libseccomp2",
     "libsmartcols1",
     "libsystemd0",
     "libtinfo6",

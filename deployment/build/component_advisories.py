@@ -76,13 +76,25 @@ def unresolved(records, installed):
     return sorted(findings, key=lambda f: (f['package'], f['id']))
 
 
+class FeedVersionMismatch(ValueError):
+    """The index and its companion archive describe different snapshots."""
+
+
 def collect(installed, now):
-    raw_index, index_meta = fetch('all.json', 16 * 1024 * 1024, now)
+    try:
+        return collect_snapshot(installed, now, '')
+    except FeedVersionMismatch:
+        # Fetch both resources again under one cache key. The same strict checks run twice.
+        return collect_snapshot(installed, now, f'?snapshot={int(now.timestamp())}')
+
+
+def collect_snapshot(installed, now, query):
+    raw_index, index_meta = fetch('all.json'+query, 16 * 1024 * 1024, now)
     index = json.loads(raw_index)
     expected = {r['id']: r['modified'] for r in index}
     if len(expected) != len(index) or not expected:
         raise ValueError('empty or duplicate vendor advisory index')
-    raw_archive, archive_meta = fetch('chainguard-osv.tar.gz', 96 * 1024 * 1024, now)
+    raw_archive, archive_meta = fetch('chainguard-osv.tar.gz'+query, 96 * 1024 * 1024, now)
     names = {p[0] for p in installed}
     records, seen, total, embedded_index = [], set(), 0, False
     with tarfile.open(fileobj=io.BytesIO(raw_archive), mode='r:gz') as archive:
@@ -96,20 +108,26 @@ def collect(installed, now):
                 raise ValueError('expanded advisory archive too large')
             record = json.load(archive.extractfile(member))
             if member.name == 'all.json':
-                if embedded_index or record != index:
-                    raise ValueError('vendor embedded index mismatch')
+                if embedded_index:
+                    raise ValueError('duplicate embedded vendor index')
+                if record != index:
+                    raise FeedVersionMismatch('vendor embedded index mismatch')
                 embedded_index = True
                 continue
             identity = record['id']
-            if (identity in seen or identity not in expected
+            if identity in seen:
+                raise ValueError('duplicate vendor advisory')
+            if (identity not in expected
                     or modified_second(expected[identity]) != modified_second(record['modified'])):
-                raise ValueError('vendor index/archive mismatch')
+                raise FeedVersionMismatch('vendor index/archive mismatch')
             seen.add(identity)
             if any(a['package']['ecosystem'] == 'Wolfi' and a['package']['name'] in names
                    for a in record['affected']):
                 records.append(record)
-    if not embedded_index or seen != set(expected):
+    if not embedded_index:
         raise ValueError('vendor advisory archive is incomplete')
+    if seen != set(expected):
+        raise FeedVersionMismatch('vendor advisory archive is incomplete')
     findings = unresolved(records, installed)
     return {'format': 1, 'complete': True, 'checkedAt': now.isoformat(),
             'index': index_meta, 'archive': archive_meta, 'recordCount': len(seen),
