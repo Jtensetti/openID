@@ -22,7 +22,12 @@ jobs:
           xcodebuild -resolvePackageDependencies -project ios/PassportCapture.xcodeproj -scheme PassportCapture -clonedSourcePackagesDirPath "$RUNNER_TEMP/packages" -onlyUsePackageVersionsFromResolvedFile
           git diff --exit-code -- ios/PassportCapture.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
       - name: Build iOS target
-        run: xcodebuild -project ios/PassportCapture.xcodeproj -scheme PassportCapture -configuration Release -destination 'generic/platform=iOS' -clonedSourcePackagesDirPath "$RUNNER_TEMP/packages" -derivedDataPath "$RUNNER_TEMP/ios-build" -disableAutomaticPackageResolution CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+        run: |
+          for name in wallet-active wallet-backup revoke-active revoke-backup; do
+            openssl ecparam -name prime256v1 -genkey -noout | openssl pkey -pubout > "$RUNNER_TEMP/$name.pub"
+          done
+          python3 ios/scripts/transport_pins.py prepare ios/PassportCapture/Info.plist "$RUNNER_TEMP/unsigned-test.plist" --host api.folkidentitet.se "$RUNNER_TEMP/wallet-active.pub" "$RUNNER_TEMP/wallet-backup.pub" --retired api.openid.tensetti.io --host revoke.example.org "$RUNNER_TEMP/revoke-active.pub" "$RUNNER_TEMP/revoke-backup.pub" --revocation-url https://revoke.example.org/revoke
+          xcodebuild -project ios/PassportCapture.xcodeproj -scheme PassportCapture -configuration Release -destination 'generic/platform=iOS' -clonedSourcePackagesDirPath "$RUNNER_TEMP/packages" -derivedDataPath "$RUNNER_TEMP/ios-build" -disableAutomaticPackageResolution INFOPLIST_FILE="$RUNNER_TEMP/unsigned-test.plist" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24.22.1'

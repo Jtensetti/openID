@@ -115,6 +115,7 @@ public final class Lab implements AutoCloseable {
     }
     else if (sandbox) SwedenConnectSandbox.apply(p, (TestKeys) keys, idpBase);
     if (syntheticSandbox != null) syntheticSandbox.apply(p, (TestKeys) keys);
+    if (FederationCrypto.ecOnly() && keys instanceof TestKeys) SwedenConnectSandbox.encryption(p, keys);
     StandardEnvironment env = new StandardEnvironment();
     // Security settings cannot be replaced with production metadata, keys or a public bind through environment/CLI.
     env.getPropertySources().remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);

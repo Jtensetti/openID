@@ -23,22 +23,31 @@ class RuntimeFixture:
         for path in (self.idp, self.sp, self.state):
             path.mkdir(mode=0o700)
         self.passwords = {}
-        for name, alias in (('idp-tls', 'tls'), ('sp-tls', 'tls'), ('idp', 'idp'), ('sp', 'sp'), ('encryption', 'encryption')):
+        strict = os.environ.get('TJIPP_FEDERATION_MODE', 'compatible') == 'ec-only'
+        roles = [('idp-tls', 'tls'), ('sp-tls', 'tls'), ('idp', 'idp'), ('sp', 'sp'), ('encryption', 'encryption')]
+        if strict:
+            roles.append(('sp-encryption', 'sp-encryption'))
+        algorithm = (['-keyalg', 'EC', '-groupname', 'secp256r1', '-sigalg', 'SHA256withECDSA'] if strict
+                     else ['-keyalg', 'RSA', '-keysize', '3072', '-sigalg', 'SHA256withRSA'])
+        for name, alias in roles:
             password = secrets.token_urlsafe(32)
             self.passwords[name] = password
-            command = ['keytool', '-genkeypair', '-alias', alias, '-keyalg', 'RSA', '-keysize', '3072',
-                       '-sigalg', 'SHA256withRSA', '-validity', '2', '-dname', 'CN=Generated-runtime-protocol-' + name,
+            command = ['keytool', '-genkeypair', '-alias', alias, *algorithm, '-validity', '2', '-dname', 'CN=Generated-runtime-protocol-' + name,
                        '-storetype', 'PKCS12', '-keystore', str(self.root / (name + '.p12')),
                        '-storepass:env', 'OPENID_FIXTURE_PASSWORD', '-keypass:env', 'OPENID_FIXTURE_PASSWORD']
             if alias == 'tls': command += ['-ext', 'SAN=DNS:localhost,IP:127.0.0.1', '-ext', 'EKU=serverAuth']
+            if strict:
+                command += ['-ext', 'KU:critical=' + ('keyAgreement' if alias.endswith('encryption') else 'digitalSignature')]
             self.run(command, password=password)
             self.run(['keytool', '-exportcert', '-rfc', '-alias', alias, '-keystore', str(self.root / (name + '.p12')),
                       '-storepass:env', 'OPENID_FIXTURE_PASSWORD', '-file', str(self.root / (name + '.crt'))], password=password)
-        for directory, aliases in ((self.idp, ('idp-tls', 'idp', 'encryption')), (self.sp, ('sp-tls', 'sp'))):
+        for directory, aliases in ((self.idp, ('idp-tls', 'idp', 'encryption')), (self.sp, ('sp-tls', 'sp', 'sp-encryption') if strict else ('sp-tls', 'sp'))):
             for name in aliases:
                 alias = 'tls' if name.endswith('-tls') else name
                 shutil.copyfile(self.root / (name + '.p12'), directory / (alias + '.p12'))
                 (directory / (alias + '.password')).write_text(self.passwords[name])
+        if strict:
+            shutil.copyfile(self.root / 'sp-encryption.crt', self.idp / 'sp-encryption.crt')
         shutil.copyfile(self.root / 'sp.crt', self.idp / 'sp.crt')
         shutil.copyfile(self.root / 'idp.crt', self.sp / 'idp.crt')
         shutil.copyfile(self.root / 'encryption.crt', self.sp / 'idp-encryption.crt')
@@ -51,7 +60,8 @@ class RuntimeFixture:
         self.federation.write_text(json.dumps({'version': 1, 'profile': 'private'}))
         self.origins.chmod(0o644)
         self.federation.chmod(0o644)
-        self.run(['openssl', 'req', '-x509', '-newkey', 'rsa:3072', '-nodes', '-days', '1', '-subj', '/CN=idp.example.test',
+        ingress_key = ['-newkey','ec','-pkeyopt','ec_paramgen_curve:prime256v1'] if strict else ['-newkey','rsa:3072']
+        self.run(['openssl', 'req', '-x509', *ingress_key, '-nodes', '-days', '1', '-subj', '/CN=idp.example.test',
                   '-addext', 'subjectAltName=DNS:idp.example.test,DNS:sp.example.test'+('' if api_host is None else ',DNS:'+api_host),
                   '-keyout', str(self.root / 'ingress.key'), '-out', str(self.root / 'ingress.crt')])
         self.trust_password = secrets.token_urlsafe(32)

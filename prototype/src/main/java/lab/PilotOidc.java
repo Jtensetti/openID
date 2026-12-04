@@ -1,21 +1,20 @@
 package lab;
 import java.util.*;
-import java.security.interfaces.RSAPublicKey;
 import com.nimbusds.jose.jwk.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /** Pinned private-beta client and keys. No dynamic clients or external metadata fetching. */
 final class PilotOidc {
   static void configure(Map<String,Object> p, ServiceKeys keys, String issuer, String sp) throws Exception {
-    var key = new RSAKey.Builder((RSAPublicKey)keys.certificate("sp").getPublicKey()).keyID("pilot-sp").keyUse(KeyUse.SIGNATURE).build();
+    var key = FederationCrypto.publicJwk(keys.certificate("sp"), "pilot-sp");
     var metadata = new LinkedHashMap<String,Object>();
     metadata.put("client_name", "openID kontotjänst");
     metadata.put("redirect_uris", List.of(sp+"/oidc/callback"));
     metadata.put("response_types", List.of("code"));
     metadata.put("grant_types", List.of("authorization_code"));
     metadata.put("token_endpoint_auth_method", "private_key_jwt");
-    metadata.put("token_endpoint_auth_signing_alg", "RS256");
-    metadata.put("id_token_signed_response_alg", "RS256");
+    metadata.put("token_endpoint_auth_signing_alg", key.getAlgorithm().getName());
+    metadata.put("id_token_signed_response_alg", FederationCrypto.algorithm(keys.certificate("idp")).getName());
     metadata.put("jwks", new JWKSet(key).toJSONObject());
     p.put("authn-server.oidc.issuer", issuer);
     p.put("authn-server.oidc.keys.signing[0].credential.bundle", "lab-idp");

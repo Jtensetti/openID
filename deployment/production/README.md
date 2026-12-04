@@ -15,6 +15,10 @@ Samma version ska kunna granskas och senare importeras utan ombygge. Kod,
 lokalt prov, CI-resultat, installerade image-ID:n och formellt driftbeslut är
 skilda bevis. Röd leveransgrind stoppar driftsättning.
 
+## Kryptografiska lägen
+
+Ange `TJIPP_FEDERATION_MODE=ec-only` för den privata federationen när alla roller har P-256-nycklar. Kompatibilitetslägets namn är `compatible`. I strikt läge behöver SP-katalogen dessutom `sp-encryption.p12` och `sp-encryption.password`; IdP-katalogen behöver motsvarande publika `sp-encryption.crt`. Samtliga privata kataloger och filer följer behörigheterna nedan. Kör `check.py settings --federation-mode ec-only` när Compose har det läget. Verifieraren får `TJIPP_PASSPORT_POLICY` genom Compose. Använd samma sträng i spärrlisteunderhållet. [Byte av kryptografisk tillit](../../docs/kryptografisk-migration.md)
+
 ## Tjänster och gränser
 
 | Tjänst | Identitet | Åtkomst |

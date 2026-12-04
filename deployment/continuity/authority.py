@@ -182,7 +182,11 @@ def public_handler(event, context):
         # None would select the backend's unconditional path, so validate here.
         if not isinstance(data['token'], str):
             raise ValueError('revocation proof required')
-        store().revoke(data['credential'], data['token'])
+        receipt = store().revoke(data['credential'], data['token'])
+        if not is_form:
+            result = response(200, '')
+            result['body'] = json.dumps(receipt)
+            return result
         return reply(200, 'Ditt ID är spärrat. Det kan inte aktiveras igen.')
     except (ValueError, TypeError):
         return reply(400, 'Kontrollera spärrkoden och försök igen.')

@@ -38,6 +38,10 @@ TABLES = SCHEMA9_TABLES + ('registry_checks',)
 LEGACY_SCHEMA = '9ec480fd6f05b3d164675930ba1a5aea415c520d61ad6f2731e22653a7951fd3'
 LEGACY_PROPOSAL_COLUMNS = ('id', 'credential', 'profile_version', 'requester', 'decision',
                            'hours', 'created', 'expires', 'approved_by', 'approved_at')
+HARDENED_V7 = 'ec09fa824a690718ca5498641b2be24d562e85e3c115b0728fb4dffa3d3616d9'
+PRE_POLICY_HASH = '21a6a3bf00f2450397d9f5e760f0b27f70d8e3c3e4c8270cdad2ced7ffa156d5'
+PRE_POLICY_TABLES = TABLES
+TABLES = PRE_POLICY_TABLES + ('passport_evidence',)
 MAX_BYTES = 10 * 1024 ** 3
 DEADLINE = 1800
 
@@ -137,9 +141,9 @@ def read_backup(source, stack, deadline, max_bytes):
     if (set(manifest) != {'format', 'schema', 'postgresMajor', 'tables'}
             or type(manifest['format']) is not int or manifest['format'] != 1
             or type(manifest['postgresMajor']) is not int or manifest['postgresMajor'] != 18
-            or manifest['schema'] not in (hashlib.sha256(SCHEMA.read_bytes()).hexdigest(), LEGACY_SCHEMA, SCHEMA8_HASH, SCHEMA9_HASH)):
+            or manifest['schema'] not in (hashlib.sha256(SCHEMA.read_bytes()).hexdigest(), LEGACY_SCHEMA, SCHEMA8_HASH, SCHEMA9_HASH, PRE_POLICY_HASH, HARDENED_V7)):
         raise ValueError('backup version or tables')
-    tables = {LEGACY_SCHEMA: LEGACY_TABLES, SCHEMA8_HASH: SCHEMA8_TABLES,
+    tables = {HARDENED_V7: LEGACY_TABLES + ('passport_evidence',), PRE_POLICY_HASH: PRE_POLICY_TABLES, LEGACY_SCHEMA: LEGACY_TABLES, SCHEMA8_HASH: SCHEMA8_TABLES,
               SCHEMA9_HASH: SCHEMA9_TABLES}.get(manifest['schema'], TABLES)
     if type(manifest['tables']) is not dict or set(manifest['tables']) != set(tables):
         raise ValueError('backup version or tables')
@@ -198,7 +202,7 @@ def restore(admin_dsn, source, target, vault, *, local_test=False, max_bytes=MAX
                     digest = hashlib.sha256()
                     size = 0
                     with db.cursor() as cursor:
-                        old_columns = {LEGACY_SCHEMA: LEGACY_PROPOSAL_COLUMNS,
+                        old_columns = {HARDENED_V7: LEGACY_PROPOSAL_COLUMNS, LEGACY_SCHEMA: LEGACY_PROPOSAL_COLUMNS,
                                        SCHEMA8_HASH: SCHEMA8_PROPOSAL_COLUMNS}.get(manifest['schema'])
                         columns = (sql.SQL(' ({})').format(sql.SQL(',').join(map(sql.Identifier, old_columns)))
                                    if old_columns and table == 'activation_proposals' else sql.SQL(''))
@@ -219,6 +223,7 @@ def restore(admin_dsn, source, target, vault, *, local_test=False, max_bytes=MAX
                     raise ValueError('backup registration links incomplete')
                 for table in ('events', 'operator_events', 'consent_retention_runs'):
                     db.execute(sql.SQL("SELECT setval(pg_get_serial_sequence(%s,'id'),coalesce(max(id),1),count(*)>0) FROM openid.{}").format(sql.Identifier(table)), ('openid.' + table,))
+                db.execute('UPDATE openid.passport_issuance SET enabled=0 WHERE id=1')
                 db.execute('SELECT openid.revoke_all_after_restore()')
                 db.execute('ALTER TABLE openid.credentials ENABLE TRIGGER credential_guard')
                 checked = 0

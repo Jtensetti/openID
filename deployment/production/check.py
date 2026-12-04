@@ -51,6 +51,8 @@ def check_compose(config, image_id, directory):
     root = Path(directory)
     require(root.is_absolute() and root == root.resolve(), 'real absolute runtime directory required')
     require(config.get('name') == 'tjipp' and set(config.get('services', {})) == set(IDENTITIES), 'complete service set required')
+    federation_mode = config['services']['idp'].get('environment', {}).get('TJIPP_FEDERATION_MODE')
+    require(federation_mode in ('ec-only', 'compatible'), 'explicit federation mode required')
     for name, service in config['services'].items():
         expected_image = VENDORS[name]['id'] if name in VENDORS else image_id
         require(service.get('image') == expected_image and service.get('pull_policy') == 'never' and not service.get('build'),
@@ -84,6 +86,16 @@ def check_compose(config, image_id, directory):
                     and isinstance(binding, dict) and set(binding) <= {'create_host_path'}
                     and binding.get('create_host_path', False) is False, 'mount boundary changed')
         env = dict(ENVIRONMENTS[name])
+        if name in ('idp', 'sp'):
+            env['TJIPP_FEDERATION_MODE'] = federation_mode
+        if name == 'verifier':
+            value = service.get('environment', {}).get('TJIPP_PASSPORT_POLICY')
+            require(isinstance(value, str), 'explicit passport policy required')
+            spec = importlib.util.spec_from_file_location('passport_policy', ROOT.parents[1] / 'verification/passport_policy.py')
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            module.policy_revision(value)
+            env['TJIPP_PASSPORT_POLICY'] = value
         if name == 'notice-exporter':
             queue = service.get('environment', {}).get('OPENID_NOTICE_QUEUE_URL', '')
             require(re.fullmatch(r'https://sqs.eu-north-1.amazonaws.com/[0-9]{12}/[A-Za-z0-9_-]{1,80}', queue), 'explicit queue required')
@@ -160,7 +172,8 @@ def private_json(path, maximum=16384):
     return json.loads(raw, object_pairs_hook=unique)
 
 
-def check_directory(root):
+def check_directory(root, federation_mode='compatible'):
+    require(federation_mode in ('compatible', 'ec-only'), 'unknown federation mode')
     require(root.is_absolute() and root == root.resolve(strict=True), 'real absolute runtime directory required')
     values = {}
     for name in PRIVATE_FILES:
@@ -179,6 +192,10 @@ def check_directory(root):
         ('openbao/config', 10008, 20008, {'openbao.json', 'tls.pem', 'tls.key'}),
         ('federation-idp', 10002, 20001, {'tls.p12', 'tls.password', 'idp.p12', 'idp.password', 'encryption.p12', 'encryption.password', 'sp.crt', 'subject-secret'}),
         ('federation-sp', 10003, 20001, {'tls.p12', 'tls.password', 'sp.p12', 'sp.password', 'idp.crt', 'idp-encryption.crt'})]:
+        if federation_mode == 'ec-only' and name == 'federation-idp':
+            names.add('sp-encryption.crt')
+        if federation_mode == 'ec-only' and name == 'federation-sp':
+            names.update({'sp-encryption.p12', 'sp-encryption.password'})
         directory = root / name; metadata(directory, uid, gid, 0o700, directory=True)
         require({p.name for p in directory.iterdir()} == names, 'unexpected service key/configuration file')
         for filename in names: metadata(directory / filename, uid, gid, 0o600)
@@ -212,10 +229,11 @@ def main():
     compose = sub.add_parser('compose'); compose.add_argument('--image-id', required=True); compose.add_argument('--directory', required=True)
     settings = sub.add_parser('settings'); settings.add_argument('--directory', required=True, type=Path)
     sub.add_parser('host')
+    settings.add_argument('--federation-mode', choices=('ec-only', 'compatible'), default=os.environ.get('TJIPP_FEDERATION_MODE', 'compatible'))
     args = parser.parse_args()
     try:
         if args.command == 'compose': check_compose(json.load(sys.stdin), args.image_id, args.directory)
-        elif args.command == 'settings': check_directory(args.directory)
+        elif args.command == 'settings': check_directory(args.directory, args.federation_mode)
         else:
             require(sys.platform == 'linux' and os.geteuid() == 0, 'Linux host administrator required')
             require(len(Path('/proc/swaps').read_text().splitlines()) == 1, 'host swap must be disabled')

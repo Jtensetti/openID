@@ -24,9 +24,9 @@ public final class PassportVerifier {
   }
   /** {@code revocation}: CHECKED_CRL when a current, CSCA-signed CRL was consulted; otherwise NOT_CHECKED. */
   public record Result(byte[] portrait, String mimeType, LocalDate expires, Identity identity,
-      String revocation, long revocationValidUntil) {
-    public Result { portrait = portrait.clone(); }
-    public Result(byte[] portrait, String mimeType, LocalDate expires, Identity identity) { this(portrait, mimeType, expires, identity, "NOT_CHECKED", 0); }
+      String revocation, long revocationValidUntil, Map<String,String> passportEvidence) {
+    public Result { portrait = portrait.clone(); passportEvidence = Map.copyOf(passportEvidence); }
+    public Result(byte[] portrait, String mimeType, LocalDate expires, Identity identity) { this(portrait, mimeType, expires, identity, "NOT_CHECKED", 0, Map.of()); }
     @Override public byte[] portrait() { return portrait.clone(); }
   }
   public static final class Rejected extends Exception {
@@ -52,20 +52,30 @@ public final class PassportVerifier {
   private final Set<TrustAnchor> anchors;
   private final List<X509CRL> crls;
   private final Clock clock;
+  private final PassportTrustPolicy policy;
   public PassportVerifier(Set<X509Certificate> trustedCscas, Clock clock) { this(trustedCscas, List.of(), clock); }
   /**
    * With CRLs, revocation is checked and fails closed: every document signer must be covered by a current CRL
    * signed by its CSCA. Without CRLs, revocation is not checked and the result says so.
    */
   public PassportVerifier(Set<X509Certificate> trustedCscas, List<X509CRL> crls, Clock clock) {
+    this(trustedCscas, crls, clock, new PassportTrustPolicy(System.getenv().getOrDefault("TJIPP_PASSPORT_POLICY", "ec-rsa")));
+  }
+  public PassportVerifier(Set<X509Certificate> trustedCscas, List<X509CRL> crls, Clock clock, String policy) {
+    this(trustedCscas, crls, clock, new PassportTrustPolicy(policy));
+  }
+  List<X509CRL> permittedCrls() { return crls; }
+  PassportVerifier(Set<X509Certificate> trustedCscas, List<X509CRL> crls, Clock clock, PassportTrustPolicy policy) {
+    this.policy = policy;
     if (trustedCscas.isEmpty()) throw new IllegalArgumentException("Operator-provisioned CSCA trust is required");
     var set = new HashSet<TrustAnchor>();
     for (var certificate : trustedCscas) {
       if (certificate.getBasicConstraints() < 0 || certificate.getKeyUsage() == null || !certificate.getKeyUsage()[5])
         throw new IllegalArgumentException("CSCA must be a certificate-signing CA");
-      set.add(new TrustAnchor(certificate, null));
+      if (policy.certificate(certificate)) set.add(new TrustAnchor(certificate, null));
     }
     anchors = Set.copyOf(set); this.clock = clock;
+    var approvedCrls = new ArrayList<X509CRL>();
     for (var crl : crls) {
       // This verifier supports complete direct CRLs only, never a partial view
       // which could omit a revoked signer. Reject unknown critical semantics.
@@ -73,14 +83,17 @@ public final class PassportVerifier {
           || crl.getExtensionValue("2.5.29.28") != null)
         throw new IllegalArgumentException("Complete direct CRL required");
       // Each CRL must be signed by a provisioned CSCA; an unrelated CRL is a configuration error, not an ignore.
-      boolean signed = trustedCscas.stream().anyMatch(ca -> {
+      var signers = trustedCscas.stream().filter(ca -> {
         if (!ca.getSubjectX500Principal().equals(crl.getIssuerX500Principal())
             || ca.getKeyUsage().length <= 6 || !ca.getKeyUsage()[6]) return false;
         try { crl.verify(ca.getPublicKey(), BC); return true; } catch (GeneralSecurityException e) { return false; }
-      });
-      if (!signed) throw new IllegalArgumentException("CRL must be signed by a provisioned CSCA");
+      }).toList();
+      if (signers.isEmpty()) throw new IllegalArgumentException("CRL must be signed by a provisioned CSCA");
+      if (policy.signature(crl.getSigAlgOID(), crl.getSigAlgParams(), false) && signers.stream().anyMatch(policy::certificate))
+        approvedCrls.add(crl);
     }
-    this.crls = List.copyOf(crls);
+    if (!crls.isEmpty() && approvedCrls.isEmpty()) throw new IllegalArgumentException("No permitted CRL signer");
+    this.crls = List.copyOf(approvedCrls);
   }
   private record Revocation(String status, long validUntil) {}
   private Revocation revocation(X509Certificate documentSigner, X509Certificate anchor) throws Rejected {
@@ -111,12 +124,12 @@ public final class PassportVerifier {
       if (!"2.23.136.1.1.1".equals(cms.getSignedContentTypeOID()) || cms.getSignerInfos().size() != 1) throw new Rejected();
       stage = "SIGNER";
       var signer = cms.getSignerInfos().getSigners().iterator().next();
-      if (!Set.of("2.16.840.1.101.3.4.2.1", "2.16.840.1.101.3.4.2.2", "2.16.840.1.101.3.4.2.3").contains(signer.getDigestAlgOID())) throw new Rejected();
+      if (!policy.cms(signer.getEncryptionAlgOID(), signer.getEncryptionAlgParams(), signer.getDigestAlgOID())) throw new Rejected();
       var candidates = cms.getCertificates().getMatches(signer.getSID());
       if (candidates.size() != 1) throw new Rejected();
       var certificate = new org.bouncycastle.cert.jcajce.JcaX509CertificateConverter().setProvider(BC)
           .getCertificate((org.bouncycastle.cert.X509CertificateHolder)candidates.iterator().next());
-      if (certificate.getBasicConstraints() >= 0 || certificate.getKeyUsage() == null || !certificate.getKeyUsage()[0]) throw new Rejected();
+      if (!policy.certificate(certificate) || certificate.getBasicConstraints() >= 0 || certificate.getKeyUsage() == null || !certificate.getKeyUsage()[0]) throw new Rejected();
       // Deliberately direct DSC -> provisioned CSCA only. No AIA, network fetch or embedded trust root.
       stage = "TRUST_CHAIN";
       var parameters = new PKIXParameters(anchors);
@@ -130,7 +143,7 @@ public final class PassportVerifier {
       if (!signer.verify(new JcaSimpleSignerInfoVerifierBuilder().setProvider(BC).build(certificate))) throw new Rejected();
       stage = "DATA_HASHES";
       var sod = new SODFile(new ByteArrayInputStream(sodBytes));
-      if (!Set.of("SHA-256", "SHA-384", "SHA-512", "SHA256", "SHA384", "SHA512").contains(sod.getDigestAlgorithm())) throw new Rejected();
+      if (!policy.dataGroupDigest(sod.getDigestAlgorithm())) throw new Rejected();
       var digest = MessageDigest.getInstance(sod.getDigestAlgorithm());
       var hashes = sod.getDataGroupHashes();
       if (!hashes.containsKey(1) || !hashes.containsKey(2) ||
@@ -163,7 +176,11 @@ public final class PassportVerifier {
       var identity = new Identity(name(mrz.getSecondaryIdentifier()), name(mrz.getPrimaryIdentifier()), birth,
           mrz.getNationality(), mrz.getIssuingState(), mrz.getDocumentNumber(), expiry.toString(), personalNumber(mrz));
       if (identity.familyName().isEmpty() && identity.givenNames().isEmpty()) throw new Rejected();
-      return new Result(image, portrait.getMimeType(), expiry, identity, revocation.status(), revocation.validUntil());
+      var anchor = validation.getTrustAnchor().getTrustedCert();
+      var evidence = Map.of("policy", policy.revision, "signerKey", PassportTrustPolicy.fingerprint(certificate.getPublicKey().getEncoded()),
+          "anchorKey", PassportTrustPolicy.fingerprint(anchor.getPublicKey().getEncoded()), "cmsSignature", signer.getEncryptionAlgOID(),
+          "cmsDigest", signer.getDigestAlgOID(), "signerSignature", certificate.getSigAlgOID(), "anchorSignature", anchor.getSigAlgOID());
+      return new Result(image, portrait.getMimeType(), expiry, identity, revocation.status(), revocation.validUntil(), evidence);
     } catch (Rejected e) { throw "REVOKED".equals(e.stage()) ? e : new Rejected(stage); }
     catch (Exception e) { throw new Rejected(stage); } // No untrusted document contents in logs/errors.
   }
