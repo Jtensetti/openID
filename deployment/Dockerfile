@@ -26,9 +26,21 @@ ADD --checksum=sha256:a1db9f7148b06a28606767efaca51fa6f9398c5c0a3810519be69d7000
 ADD --checksum=sha256:1679a1cb93fbe5a6d1fd58d82cbddcc6fcb8c61446ba7cae6eb2a7b19bc585de https://files.pythonhosted.org/packages/0a/42/948bb3d2617795093512613fd96ba380e922992c7908fbc073858147d196/psycopg_binary-3.3.6-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl /wheels/psycopg_binary-3.3.6-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
 ADD --checksum=sha256:9b9cd6a4fcec47a410f7e82d408540e7f77b478509e91b44c1a5457a13e5ff37 https://files.pythonhosted.org/packages/5d/b4/452c6607a0f479465cd8a9b0d9956919fcb150050c1f83f9f11e6b8ee8dc/psycopg_pool-3.3.3-py3-none-any.whl /wheels/psycopg_pool-3.3.3-py3-none-any.whl
 
-FROM python:3.12.16-slim-trixie@sha256:8523d6abeb48ceae0b7240d30c5808fc26cb79c1a635bacdf19cf3baecfbec07 AS build-tools
+# Debian trixie-security, Linux amd64. SHA-256 checked against the signed Debian archive.
+FROM scratch AS debian-security-updates
+ADD --checksum=sha256:0637cf06d62cb22ef7b285b2e9b43a2ad6c27efcd6cc477e4b17115ded573031 https://snapshot.debian.org/file/fa5bd984000b45d427c04253b3c028aed24fb1dd /updates/libssl3t64.deb
+ADD --checksum=sha256:23a6f8a774d5dceda5f759b4ecdcdd652dfbefbf8271912e6a7ab0ee3250dc75 https://snapshot.debian.org/file/438e6410ee403c5787b8d4f737a4e8bbe607f287 /updates/libzstd1.deb
+ADD --checksum=sha256:5573474d7bdfab60b27abdb6cbd5c5d4bf898e86d17fd8956eed6a4ebf1a4246 https://snapshot.debian.org/file/0f1ee1102d234e10e51a47312328f83214f66c7b /updates/login.defs.deb
+ADD --checksum=sha256:e525d011b6f9911b831260b9204e421c0fc1c3bf007b0070d4928ee7f7f4b890 https://snapshot.debian.org/file/5f2e3e4a4e480b055d4d1401b512ddf2d43a4666 /updates/openssl.deb
+ADD --checksum=sha256:15c713d20c7a6793d71cd1fc701410d4dd263ca4dd993361387dce1d48bb0bda https://snapshot.debian.org/file/d96d967966ba0cffff5ddb36182e8c4c8ccbc140 /updates/openssl-provider-legacy.deb
+ADD --checksum=sha256:e7f364ab275542ba9cfdf0c6bec9276fbac3ef6fe27d3a65674bd29ba3d32096 https://snapshot.debian.org/file/e1709d2092267bca31d0b71949ffef734aeacfdf /updates/passwd.deb
+
+FROM python:3.12.16-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS build-tools
 
 FROM build-tools AS python-base
+RUN --network=none --mount=type=bind,from=debian-security-updates,source=/updates,target=/tmp/debian-security \
+    DEBIAN_FRONTEND=noninteractive dpkg --install /tmp/debian-security/*.deb \
+    && test -z "$(dpkg --audit)"
 ENV LOCALDOMAIN="" LANG=C.UTF-8 LC_ALL=C.UTF-8 LANGUAGE=""
 COPY deployment/build/python-runtime.lock.json /usr/share/doc/openid-python/build-lock.json
 ADD --checksum=sha256:fd7f4dfa8190e014013b9f08f3e973f4e4c26ffd179a204895533a7254813a70 https://files.pythonhosted.org/packages/3f/06/3e4420302363fbb71be3c7f35ce042f54bfca330e3e66b3a2e3c4cca579f/pip-26.2.2-py3-none-any.whl /tmp/pip-26.2.2-py3-none-any.whl
