@@ -213,6 +213,8 @@ final class WalletSecurityTests: XCTestCase {
         let info = ["TjippRevocationAuthorities": [wallet: site, ServerConfiguration.betaOrigin: "https://other.invalid/revoke"]]
         let code = ident + "." + String(repeating: "x", count: 43)
         let proof = RevocationProof(origin: wallet, code: code, authorityURL: site)
+        XCTAssertEqual(try RevocationProof.endpoint(for: wallet + ":443", in: info).absoluteString, site)
+        XCTAssertThrowsError(try RevocationProof.endpoint(for: wallet + ":8765", in: info))
         XCTAssertEqual(try proof.destination(for: ident, origin: wallet, in: info).absoluteString, site)
         XCTAssertThrowsError(try proof.destination(for: ident, origin: ServerConfiguration.betaOrigin, in: info))
         XCTAssertThrowsError(try proof.destination(for: ident, origin: wallet, in: ["TjippRevocationAuthorities":[wallet: "https://changed.invalid/revoke"]]))

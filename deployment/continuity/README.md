@@ -173,3 +173,9 @@ innehavaren spara den utanför telefonen för användning vid förlorad enhet.
 Källor: [DynamoDB konsistens](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/HowItWorks.ReadConsistency.html),
 [villkorade uppdateringar](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_UpdateItem.html),
 [SES testläge](https://docs.aws.amazon.com/ses/latest/dg/request-production-access.html).
+
+## Egen spärradress för appen
+
+[Domänmallen](revocation-domain.json) ansluter en regional HTTPS-adress till ett befintligt HTTP-API och dess befintliga stage. Kontrollera först att API:ts publika Lambda och den aktiva kontinuitetstjänstens Lambda använder samma spärrregister och rätt driftläge. En nyskapad tabell skulle lämna befintliga legitimationer utanför spärren.
+
+Förbered en egen P-256-nyckel för spärrdomänen och en separat användbar reserv under spärransvarigs kontroll. Skaffa ett giltigt certifikat i API:ts region. Kontrollera nyckeltyp och SPKI mot öppningsunderlaget före import och före DNS-byte. Förhandsgranska en CloudFormation change set med det befintliga API-ID:t, stage, domän och regionalt ACM-certifikat. Mallen skapar en domän och API-mappning. DNS förvaltas separat. Kontrollera den framräknade regionala måladressen, aktivera DNS efter beslut och verifiera publik TLS och en positiv, legitimationsbunden JSON-kvittens i en provmiljö. Prova även reservnyckeln och spärr från en fysisk telefon med plånboksservern avstängd. Publicera de två verifierade publika SPKI-pinnarna i rätt appversion. [AWS om regionala anpassade domäner](https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-regional-api-custom-domain-create.html)

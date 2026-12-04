@@ -1,0 +1,28 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Add an independently administered HTTPS domain to an existing revocation API and stage",
+  "Parameters": {
+    "ExistingApiId": {"Type": "String", "AllowedPattern": "^[a-z0-9]+$"},
+    "ExistingStage": {"Type": "String", "Default": "$default", "MinLength": 1},
+    "RevocationDomain": {"Type": "String", "AllowedPattern": "^([a-z0-9][a-z0-9-]*\\.)+[a-z]{2,63}$"},
+    "RegionalCertificateArn": {"Type": "String", "Description": "Issued P-256 certificate under the revocation key custodian, in the API region", "AllowedPattern": "^arn:[a-z0-9-]+:acm:[a-z0-9-]+:[0-9]{12}:certificate/[0-9a-f-]{36}$"}
+  },
+  "Resources": {
+    "RevocationDomainName": {
+      "Type": "AWS::ApiGatewayV2::DomainName",
+      "Properties": {
+        "DomainName": {"Ref": "RevocationDomain"},
+        "DomainNameConfigurations": [{"CertificateArn": {"Ref": "RegionalCertificateArn"}, "EndpointType": "REGIONAL", "SecurityPolicy": "TLS_1_2"}]
+      }
+    },
+    "ExistingRevocationApiMapping": {
+      "Type": "AWS::ApiGatewayV2::ApiMapping",
+      "Properties": {"DomainName": {"Ref": "RevocationDomainName"}, "Stage": {"Ref": "ExistingStage"}, "ApiId": {"Ref": "ExistingApiId"}}
+    }
+  },
+  "Outputs": {
+    "CnameTarget": {"Value": {"Fn::GetAtt": ["RevocationDomainName", "RegionalDomainName"]}},
+    "AliasHostedZone": {"Value": {"Fn::GetAtt": ["RevocationDomainName", "RegionalHostedZoneId"]}},
+    "HolderEndpoint": {"Value": {"Fn::Sub": "https://${RevocationDomain}/revoke"}}
+  }
+}
