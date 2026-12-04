@@ -23,8 +23,8 @@ from wallet import Wallet, TEST_BETA_END
 
 
 def synthetic_document():
+    from identity import VerifiedDocument
     from test_passport_revocation import synthetic_evidence
-from identity import VerifiedDocument
     return VerifiedDocument(b'synthetic portrait',dict(givenNames='ALICE',familyName='SYNTHETIC',
         birthDateMrz='900101',nationality='UTO',issuingState='UTO',documentNumber='TEST00001',
         documentExpires='2040-01-01'),'CHECKED_CRL',4102444800,synthetic_evidence())
