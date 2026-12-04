@@ -387,3 +387,5 @@ python3 scripts/transport_pins.py prepare PassportCapture/Info.plist /tmp/TjippR
 ```
 
 Ersätt exempeladressen med den oberoende spärrmyndighetens verifierade adress. Ange `--retired` endast för en avvecklad miljö. En privat parningsvärd behöver ett eget `--host`. Ange `INFOPLIST_FILE=/tmp/TjippRelease.plist` i arkivbygget. Byggsteget kontrollerar appens färdiga Info.plist. ATS kontrollerar serverns certifikatkedja och dess publika lövnyckel. Under rotation måste en publicerad appversion redan känna igen nästa nyckel innan servern byter. Prova först reservnyckeln, separat spärr och återställning med en testidentitet.
+
+Spärrbeviset binds till legitimations-ID, exakt plånboksursprung och separat spärradress. För flera miljöer i samma distribution ange `--authority-for VÄRD HTTPS-SPÄRRADRESS` en gång per plånbok. För en tidigare installation krävs en lyckad autentiserad hämtning av spärrkoden efter att drift har förberett den i rätt spärrregister. Verifiera spärr med en syntetisk legitimation när plånbokens värd är otillgänglig.

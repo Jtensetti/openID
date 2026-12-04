@@ -34,14 +34,26 @@ def public_pin(path):
 
 
 def validate(info):
-    host = authority(info['TjippRevocationURL'])
+    routes = info['TjippRevocationAuthorities']
+    if not isinstance(routes, dict) or not routes:
+        raise ValueError('configure a separate revocation route for each wallet')
+    authorities = {authority(url) for url in routes.values()}
     ats = info['NSAppTransportSecurity']
     if set(ats) != {'NSPinnedDomains'}: raise ValueError('unexpected transport exceptions')
     domains = ats['NSPinnedDomains']
     retired = set(info.get('TjippRetiredWalletHosts', []))
-    if (retired - WALLET_HOSTS or retired & set(domains) or host not in domains
+    if (retired - WALLET_HOSTS or retired & set(domains) or not authorities <= set(domains)
             or not WALLET_HOSTS - retired <= set(domains) or retired == WALLET_HOSTS):
         raise ValueError('each wallet host must be pinned or explicitly retired; the independent authority requires pins')
+    route_hosts = set()
+    for origin in routes:
+        wallet = urlsplit(origin)
+        if (not wallet.hostname or origin != 'https://' + wallet.hostname + (':' + str(wallet.port) if wallet.port else '')
+                or wallet.hostname in authorities):
+            raise ValueError('exact wallet HTTPS origin with optional port required')
+        route_hosts.add(wallet.hostname)
+    if route_hosts != set(domains) - authorities:
+        raise ValueError('every wallet needs its explicitly bound revocation route')
     for name, value in domains.items():
         if not re.fullmatch(r'(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,63}',name):
             raise ValueError('exact DNS name required')
@@ -52,9 +64,12 @@ def validate(info):
         if any(base64.b64encode(base64.b64decode(p['SPKI-SHA256-BASE64'])).decode() != p['SPKI-SHA256-BASE64'] for p in pins):
             raise ValueError('canonical base64 required')
         if len(decoded) < 2 or any(len(p)!=32 for p in decoded): raise ValueError('active and distinct backup required')
-    revoke = {p['SPKI-SHA256-BASE64'] for p in domains[host]['NSPinnedLeafIdentities']}
-    if any(revoke.intersection(p['SPKI-SHA256-BASE64'] for p in v['NSPinnedLeafIdentities']) for n,v in domains.items() if n!=host):
-        raise ValueError('revocation authority must have independent pins')
+    for host in authorities:
+        revoke = {p['SPKI-SHA256-BASE64'] for p in domains[host]['NSPinnedLeafIdentities']}
+        wallet_keys = (p['SPKI-SHA256-BASE64'] for n,v in domains.items() if n not in authorities
+                       for p in v['NSPinnedLeafIdentities'])
+        if revoke.intersection(wallet_keys):
+            raise ValueError('revocation authority must have independent pins')
 
 
 def main():
@@ -63,7 +78,8 @@ def main():
     verify = commands.add_parser('verify'); verify.add_argument('plist',type=Path)
     prepare = commands.add_parser('prepare')
     prepare.add_argument('source',type=Path); prepare.add_argument('output',type=Path)
-    prepare.add_argument('--revocation-url',required=True)
+    prepare.add_argument('--revocation-url', help='authority for a release with exactly one wallet origin')
+    prepare.add_argument('--authority-for', nargs=2, action='append', default=[], metavar=('WALLET_HOST','HTTPS_URL'))
     prepare.add_argument('--retired',choices=sorted(WALLET_HOSTS),action='append',default=[])
     prepare.add_argument('--host',action='append',nargs=3,metavar=('HOST','ACTIVE_PUBLIC_PEM','BACKUP_PUBLIC_PEM'),required=True)
     args = parser.parse_args()
@@ -76,7 +92,17 @@ def main():
         if host in domains: raise ValueError('duplicate host')
         domains[host] = {'NSPinnedLeafIdentities':[{'SPKI-SHA256-BASE64':public_pin(k)} for k in (active,backup)]}
     info['NSAppTransportSecurity'] = {'NSPinnedDomains':domains}
-    info['TjippRevocationURL'] = args.revocation_url
+    routes = {}
+    if args.revocation_url:
+        wallets = set(domains) - {authority(args.revocation_url)}
+        if len(wallets) != 1 or args.authority_for:
+            raise ValueError('use explicit --authority-for entries when multiple wallets are shipped')
+        routes['https://' + wallets.pop()] = args.revocation_url
+    for wallet, url in args.authority_for:
+        origin = 'https://' + wallet
+        if origin in routes or wallet == authority(url): raise ValueError('unexpected or duplicate wallet origin')
+        routes[origin] = url
+    info['TjippRevocationAuthorities'] = routes
     info['TjippRetiredWalletHosts'] = args.retired
     validate(info)
     with args.output.open('xb') as out: plistlib.dump(info,out)

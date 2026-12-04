@@ -505,7 +505,7 @@ struct SettingsView: View {
                         DisclosureGroup("Spara din spärrkod") {
                             Text("Spara koden på en säker plats utanför telefonen. Den kan bara spärra ditt ID, aldrig aktivera eller återställa det.")
                             Text(proof.code).font(.caption.monospaced()).textSelection(.enabled)
-                            if let endpoint = try? RevocationProof.endpoint {
+                            if let endpoint = model.revocationSite {
                                 Link("Öppna spärrsidan", destination: endpoint)
                             }
                         }
@@ -728,11 +728,12 @@ struct GuideView: View {
     }
 }
 struct RecoveryView: View {
+    @EnvironmentObject var model: WalletModel
     var body: some View {
         TjippPage(title: "Förlorad telefon", showsBrand: false) {
             TjippSection("Spärra först") {
                 Text("Har du sparat din spärrkod kan du spärra dygnet runt från en annan telefon eller dator. Saknar du koden, kontakta pilotens operatör. Att radera appen spärrar inte ditt ID.")
-                if let endpoint = try? RevocationProof.endpoint {
+                if let endpoint = model.revocationSite {
                     Link("Öppna spärrsidan", destination: endpoint)
                 }
             }

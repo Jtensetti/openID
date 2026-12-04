@@ -207,21 +207,25 @@ final class WalletSecurityTests: XCTestCase {
         let revoked = WalletSnapshot(credentialId:ident,state:.revoked,createdAt:1,expiresAt:2000,requests:[request],events:[],environment:"PRIVATE_PILOT",legalIdentityIssued:false)
         XCTAssertThrowsError(try revoked.validate(for:ident))
     }
-    func testRevocationProofIsBoundToCredentialAndPublicBeta() throws {
+    func testRevocationProofBindsCodeCredentialWalletAndAuthority() throws {
+        let wallet = "https://api.folkidentitet.se"
+        let site = "https://authority.invalid/revoke"
+        let info = ["TjippRevocationAuthorities": [wallet: site, ServerConfiguration.betaOrigin: "https://other.invalid/revoke"]]
         let code = ident + "." + String(repeating: "x", count: 43)
-        try RevocationProof(origin: ServerConfiguration.betaOrigin, code: code).validate(for: ident)
-        XCTAssertThrowsError(try RevocationProof(origin: "https://other.invalid", code: code).validate(for: ident))
-        XCTAssertThrowsError(try RevocationProof(origin: ServerConfiguration.betaOrigin, code: code).validate(for: String(repeating: "b", count: 64)))
-        for invalid in [code + "?redirect=evil", code + "\n", String(code.dropLast()), "short"] {
-            XCTAssertThrowsError(try RevocationProof(origin: ServerConfiguration.betaOrigin, code: invalid).validate(for: ident))
+        let proof = RevocationProof(origin: wallet, code: code, authorityURL: site)
+        XCTAssertEqual(try proof.destination(for: ident, origin: wallet, in: info).absoluteString, site)
+        XCTAssertThrowsError(try proof.destination(for: ident, origin: ServerConfiguration.betaOrigin, in: info))
+        XCTAssertThrowsError(try proof.destination(for: ident, origin: wallet, in: ["TjippRevocationAuthorities":[wallet: "https://changed.invalid/revoke"]]))
+        XCTAssertThrowsError(try proof.destination(for: String(repeating: "b", count: 64), origin: wallet, in: info))
+        for bad in [code + "?x=1", code + "\n", String(code.dropLast()), "short"] {
+            XCTAssertThrowsError(try RevocationProof.validateCode(bad, for: ident))
         }
-    }
-    func testRevocationProofIsNotPutInEndpointURL() throws {
-        let endpoint = try RevocationProof.endpoint(in: ["TjippRevocationURL": "https://authority.invalid/revoke"])
-        XCTAssertNil(endpoint.query)
-        XCTAssertNil(endpoint.fragment)
-        XCTAssertThrowsError(try RevocationProof.endpoint(in: [:]))
-        XCTAssertThrowsError(try RevocationProof.endpoint(in: ["TjippRevocationURL": "https://authority.invalid/revoke?code=1"]))
+        let legacy = RevocationProof(origin: ServerConfiguration.betaOrigin, code: code)
+        XCTAssertThrowsError(try legacy.destination(for: ident, origin: ServerConfiguration.betaOrigin, in: info))
+        XCTAssertEqual(try legacy.destination(for: ident, origin: ServerConfiguration.betaOrigin, in:
+            ["TjippRevocationAuthorities":[ServerConfiguration.betaOrigin: "https://o86p8fy3h6.execute-api.eu-north-1.amazonaws.com/revoke"]]).path, "/revoke")
+        XCTAssertThrowsError(try RevocationProof.endpoint(for: wallet, in: [:]))
+        XCTAssertThrowsError(try RevocationProof.endpoint(for: wallet, in: ["TjippRevocationAuthorities":[wallet:site + "?secret=x"]]))
     }
     @MainActor func testRevocationMayInterruptStatusButNeverAnUnconfirmedDecision() {
         XCTAssertTrue(WalletModel.canInterruptForRevocation("snapshot"))

@@ -158,7 +158,7 @@ struct WalletSnapshot: Decodable {
               state == .active || requests.isEmpty,
               (state == .active || state == .pending) || identity == nil else { throw WalletError.rejected }
         try identity?.validate()
-        if let code = revocationCode { try RevocationProof(origin: ServerConfiguration.betaOrigin, code: code).validate(for: id) }
+        if let code = revocationCode { try RevocationProof.validateCode(code, for: id) }
         for request in requests {
             guard request.id.range(of: "^[a-f0-9]{64}\\z", options: .regularExpression) != nil,
                   !request.relyingParty.isEmpty, request.relyingParty.count <= 100,
@@ -174,18 +174,25 @@ struct WalletSnapshot: Decodable {
 struct RevocationProof: Codable {
     let origin: String
     let code: String
-    static var endpoint: URL {
-        get throws { try endpoint(in: Bundle.main.infoDictionary ?? [:]) }
-    }
-    static func endpoint(in info: [String: Any]) throws -> URL {
-        guard let text = info["TjippRevocationURL"] as? String, let url = URL(string: text),
-              url.scheme == "https", url.host != nil, url.path == "/revoke", url.port == nil,
-              url.user == nil, url.password == nil, url.query == nil, url.fragment == nil else { throw WalletError.configuration }
+    var authorityURL: String? = nil
+    static func endpoint(for origin: String, in info: [String: Any] = Bundle.main.infoDictionary ?? [:]) throws -> URL {
+        guard let routes = info["TjippRevocationAuthorities"] as? [String: String],
+              let text = routes[origin], let url = URL(string: text), let host = url.host,
+              text == "https://" + host + "/revoke", URL(string: origin)?.host != host,
+              !routes.keys.contains("https://" + host) else { throw WalletError.configuration }
         return url
     }
-    func validate(for credentialID: String) throws {
-        guard origin == ServerConfiguration.betaOrigin,
-              code.hasPrefix(credentialID + "."),
+    func destination(for credentialID: String, origin selected: String,
+                     in info: [String: Any] = Bundle.main.infoDictionary ?? [:]) throws -> URL {
+        try Self.validateCode(code, for: credentialID)
+        let endpoint = try Self.endpoint(for: selected, in: info)
+        let legacy = authorityURL == nil && origin == ServerConfiguration.betaOrigin &&
+            endpoint.absoluteString == "https://o86p8fy3h6.execute-api.eu-north-1.amazonaws.com/revoke"
+        guard origin == selected, authorityURL == endpoint.absoluteString || legacy else { throw WalletError.rejected }
+        return endpoint
+    }
+    static func validateCode(_ code: String, for credentialID: String) throws {
+        guard code.hasPrefix(credentialID + "."),
               code.range(of: "^[a-f0-9]{64}\\.[A-Za-z0-9_-]{43}\\z", options: .regularExpression) != nil else { throw WalletError.rejected }
     }
     var token: String { String(code.suffix(43)) }
