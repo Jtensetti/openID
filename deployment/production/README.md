@@ -198,7 +198,9 @@ och nyckel under `/etc/letsencrypt/live/tjipp/`.
 
 Vid övergång till EC, kör `python3 deployment/production/transport_check.py --directory "$TJIPP_DIRECTORY" --nginx-directory /etc/nginx` mot den förberedda katalogen. Kontrollera sedan samma kommando med `--live` på driftvärden under det godkända bytet. Det provar TLS med rätt värdnamn och varje explicit klientförtroende till verifierare, plånbok, IdP, SP, PostgreSQL och OpenBao. SQL-förbindelsen går via PostgreSQL:s TLS-förhandling. Utskriften innehåller roll och publik SPKI. Kontrollera även den publika ingressen, OIDC-bakkanalen, AWS-tjänsterna och den oberoende spärrdomänen enligt migrationsinstruktionen.
 
-När de sex tjänsterna har konfigurerats för hybrid nyckeletablering kan samma kontroll köras med `--live --require-hybrid` och OpenSSL 3.5 eller senare. Klienten erbjuder endast TLS 1.3 med X25519MLKEM768. Den kräver att gruppen faktiskt förhandlas och kontrollerar samtidigt certifikatkedja, värdnamn och publik nyckel.
+Serverkandidaten kör IdP och SP på Temurin 25 LTS. PostgreSQL 18 erbjuder i första hand X25519MLKEM768 och stöder även X25519 och prime256v1. Det kanoniska CI-provet genomför en riktig hybridförbindelse till var och en av de sex tjänsterna och kontrollerar varje certifikat mot provets publika nyckelmaterial. [PostgreSQLs TLS-inställningar](https://www.postgresql.org/docs/18/runtime-config-connection.html#GUC-SSL-GROUPS)
+
+Efter ett godkänt byte kan driftansvarig köra samma driftkontroll med `--live --require-hybrid` och OpenSSL 3.5 eller senare. Klienten erbjuder endast TLS 1.3 med X25519MLKEM768. Den kräver att gruppen faktiskt förhandlas och kontrollerar samtidigt certifikatkedja, värdnamn och publik nyckel.
 
 Sandboxprofilen hämtar den fasta signerade SAML-SP-feeden från
 `https://md.sandbox.swedenconnect.se/metadata/mdx/role/sp.xml` och verifierar

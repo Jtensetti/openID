@@ -221,7 +221,7 @@ med den nya runtime-versionen före införande.
 
 ## Temurin-säkerhetsuppdatering 2026-10-26
 
-Pilotens JDK/JRE och serverproven använder **Temurin 21.0.13+9-LTS**, den
+Java-kompilatorn, de fristående serverproven och JRE:n i `ops/` använder **Temurin 21.0.13+9-LTS**, den
 officiella [releasen](https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.13%2B9)
 från Eclipse Adoptium. Projektet är aktivt underhållet; release publicerades
 2026-10-22. Linux x64-arkiven hämtas oförändrade från denna release. Byggningen
@@ -252,6 +252,17 @@ SAML/OIDC-prov mot den paketerade JRE:n. Aktuella resultat hör till PR:n och
 exakt CI-revision. Byte av version ersätter inte oberoende granskning.
 Även `ops/` använder nu dessa Java-arkiv, men behåller sina tidigare Noble-
 systempaket. Uppdateringsansvaret följer förvaltningen nedan.
+
+## Temurin 25 för pilotens IdP och SP
+
+I `deployment/Dockerfile` körs den Java 21-kompilerade applikationen på Eclipse Temurin **25.0.5.1+2-LTS** för att stödja TLS 1.3 med X25519MLKEM768. Linux/x64-distributionen och dess CycloneDX-SBOM kommer från samma release. Deras SHA-256 är låsta i byggreceptet. JRE:ns licensfiler följer med distributionen, inklusive GPL-2.0 med Classpath Exception och komponenternas egna villkor. Ägaren för Java-uppdateringar följer förvaltningsavsnittet. [Temurin 25.0.5.1+2](https://github.com/adoptium/temurin25-binaries/releases/tag/jdk-25.0.5.1%2B2)
+
+| Underlag | SHA-256 |
+| --- | --- |
+| `OpenJDK25U-jre_x64_linux_hotspot_25.0.5.1_2.tar.gz` | `2edef9e4f81ec5ee426d023336d4cfbd7b4644e99884e7a73a6a867b70b17acf` |
+| `OpenJDK25U-sbom_x64_linux_hotspot_25.0.5.1_2.json` | `87b451393bad46c2cd3e96eeb883de5c13b188bec0317600a6bde6a4ec0e961c` |
+
+Upstreams SBOM och JRE-metadata binder arkivet till OpenJDK-revisionen och Temurins byggrevision. Det kanoniska integrationstestet kontrollerar hybridgruppen mot de båda körande Java-tjänsterna. [OpenJDK-källa](https://github.com/adoptium/jdk25u/commit/1513e3f76ff3526c24d7d8610b38872fd653ab1f) · [Byggrevision](https://github.com/adoptium/temurin-build/commit/8d9fd6fa96e5066571a13823b07c2934e5958d8b)
 
 ## Python 3.12.16 och installationsverktyg
 

@@ -19,6 +19,8 @@ def runtime():
     return {'schema': 'tjipp-production-composition-v1', 'status': 'PASS', 'phase': 'complete',
             'sourceRevision': REVISION, 'synthetic': True, 'productionApproved': False,
             'applicationImage': IMAGE, 'vendorImages': {k: v['id'] for k, v in VENDORS.items()},
+            'hybridTLS13Groups': {name: 'X25519MLKEM768' for name in
+                                  ('verifier','wallet','idp','sp','postgres','openbao')},
             'checks': sorted(inventory.CHECKS), 'serviceBoundaries': [
                 {'service': name, 'uid': int(identity.split(':')[0]), 'gid': int(identity.split(':')[1]),
                  'actual_container_inspected': True,
@@ -58,6 +60,13 @@ class FakeDocker:
 
 
 class RuntimeBindingTests(unittest.TestCase):
+    def test_missing_peer_or_classical_group_blocks_release_evidence(self):
+        complete = runtime()['hybridTLS13Groups']
+        for groups in [None, {k: v for k,v in complete.items() if k != 'sp'},
+                       dict(complete, postgres='X25519'), dict(complete, other='X25519MLKEM768')]:
+            with self.subTest(groups=groups), self.assertRaisesRegex(ValueError, 'hybrid TLS'):
+                inventory.runtime_binding(dict(runtime(), hybridTLS13Groups=groups), REVISION, IMAGE)
+
     def test_same_complete_canonical_source_and_three_images_required(self):
         inventory.runtime_binding(runtime(), REVISION, IMAGE)
         for field, replacement in [('sourceRevision', 'd' * 40), ('applicationImage', 'sha256:'+'e'*64),

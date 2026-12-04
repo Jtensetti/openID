@@ -30,6 +30,7 @@ sys.path.insert(0, str(ROOT/'verification'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from contract import VENDORS, IDENTITIES
 import check
+import transport_check
 
 
 class CommandFailure(RuntimeError):
@@ -482,6 +483,24 @@ class Runtime:
                            'imds_ipv4':'blocked' if uid else 'trusted_rotator','imds_ipv6':'blocked' if uid else 'trusted_rotator'})
         return report
 
+    def hybrid_connections(self):
+        # Use the image's hybrid-capable client with only the synthetic public trust file.
+        probe = ['docker','run','--rm','--interactive','--pull','never','--network','host',
+                 '--read-only','--cap-drop','ALL','--security-opt','no-new-privileges',
+                 '--user','65534:65534','--pids-limit','32','--memory','128m',
+                 '--entrypoint','openssl',self.image]
+        result = {}
+        for name,(port,relative_leaf) in transport_check.SERVICE_PEERS.items():
+            trust = (self.root / relative_leaf).read_bytes()
+            expected = transport_check.certificates(trust)[0]
+            def client(*args):
+                return command([*probe,*args],input=trust,timeout=20).encode()
+            presented = transport_check.handshake(name,port,Path('/dev/stdin'),True,client=client)
+            if ssl.PEM_cert_to_DER_cert(presented[0].decode()) != ssl.PEM_cert_to_DER_cert(expected.decode()):
+                raise ValueError(name + ': unexpected synthetic TLS certificate')
+            result[name] = transport_check.HYBRID_GROUP
+        return result
+
     def run(self):
         from test_wallet import crypt
         from test_identity import document
@@ -493,6 +512,7 @@ class Runtime:
             'sourceRevision':command(['git','rev-parse','HEAD'],cwd=ROOT).strip(),
             'applicationImage':self.image,'vendorImages':{k:v['id'] for k,v in VENDORS.items()},'checks':[]})
         report['serviceBoundaries']=self.inspect_boundaries();report['checks'].append('actual_service_uid_gid_mount_capability_and_dual_stack_imds_isolation')
+        report['hybridTLS13Groups']=self.hybrid_connections()
         assert self.aws.imds_v2>0,'rotator did not use IMDSv2'
         assert self.api('/native/start',{},native=True)[0]==503,'new registration unexpectedly open'
         assert self.api('/wallet/challenge',{},native=True,direct=True)[0]==404,'wallet route exposed through enroller'

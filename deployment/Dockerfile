@@ -80,9 +80,9 @@ COPY verification/package.json verification/package-lock.json ./
 RUN npm ci --ignore-scripts --omit=dev
 
 FROM build-tools AS java-runtime
-ADD --checksum=sha256:a535a1df9c6284d9618872984e026ae0352d1f7e9e0605425c0e6114f47351dd https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13%2B9/OpenJDK21U-jre_x64_linux_hotspot_21.0.13_9.tar.gz /tmp/jre.tar.gz
-RUN test "$(dpkg --print-architecture)" = amd64 && mkdir -p /opt/java/openjdk      && tar --extract --gzip --file /tmp/jre.tar.gz --directory /opt/java/openjdk --strip-components=1 --no-same-owner      && rm /tmp/jre.tar.gz      && grep -Fx 'JAVA_RUNTIME_VERSION="21.0.13+9-LTS"' /opt/java/openjdk/release      && /opt/java/openjdk/bin/java -version
-ADD --checksum=sha256:5431b6d3ad286a41d9e20b9b0d37355f430046e333b4954c0814a8c3014bd4f4 https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13%2B9/OpenJDK21U-sbom_x64_linux_hotspot_21.0.13_9.json /opt/java/openjdk/upstream-sbom.cdx.json
+ADD --checksum=sha256:2edef9e4f81ec5ee426d023336d4cfbd7b4644e99884e7a73a6a867b70b17acf https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jre_x64_linux_hotspot_25.0.5.1_2.tar.gz /tmp/jre.tar.gz
+RUN test "$(dpkg --print-architecture)" = amd64 && mkdir -p /opt/java/openjdk      && tar --extract --gzip --file /tmp/jre.tar.gz --directory /opt/java/openjdk --strip-components=1 --no-same-owner      && rm /tmp/jre.tar.gz      && grep -Fx 'JAVA_RUNTIME_VERSION="25.0.5.1+2-LTS"' /opt/java/openjdk/release      && /opt/java/openjdk/bin/java -version
+ADD --checksum=sha256:87b451393bad46c2cd3e96eeb883de5c13b188bec0317600a6bde6a4ec0e961c https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-sbom_x64_linux_hotspot_25.0.5.1_2.json /opt/java/openjdk/upstream-sbom.cdx.json
 RUN chmod 644 /opt/java/openjdk/upstream-sbom.cdx.json
 FROM python-base AS pilot
 LABEL org.opencontainers.image.source="https://github.com/Jtensetti/openID"

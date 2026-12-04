@@ -7,6 +7,15 @@ import subprocess
 import sys
 
 CERTIFICATES = re.compile(rb'-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----', re.S)
+HYBRID_GROUP = 'X25519MLKEM768'
+SERVICE_PEERS = {
+    'verifier': (8767, 'services/verifier/server.pem'),
+    'wallet': (8768, 'services/wallet/server.pem'),
+    'idp': (9443, 'public/idp.pem'),
+    'sp': (9444, 'public/sp.pem'),
+    'postgres': (15432, 'postgres/config/server.pem'),
+    'openbao': (18210, 'openbao/config/tls.pem'),
+}
 
 
 def openssl(*command, data=b''):
@@ -34,12 +43,13 @@ def ec_spki(pem):
     return hashlib.sha256(openssl('pkey','-pubin','-outform','DER',data=public)).hexdigest()
 
 
-def handshake(name, port, ca, require_hybrid=False):
+def handshake(name, port, ca, require_hybrid=False, *, client=None):
     setup = ['-starttls','postgres'] if name == 'postgres' else []
-    protocol = ['-tls1_3','-groups','X25519MLKEM768','-no_ticket'] if require_hybrid else []
-    peer = openssl('s_client',*setup,*protocol,'-connect',f'127.0.0.1:{port}','-servername','localhost',
-                   '-verify_return_error','-verify_hostname','localhost','-CAfile',str(ca),
-                   '-no-CApath','-no-CAstore','-showcerts')
+    protocol = ['-tls1_3','-groups',HYBRID_GROUP,'-no_ticket'] if require_hybrid else []
+    run = openssl if client is None else client
+    peer = run('s_client',*setup,*protocol,'-connect',f'127.0.0.1:{port}','-servername','localhost',
+               '-verify_return_error','-verify_hostname','localhost','-CAfile',str(ca),
+               '-no-CApath','-no-CAstore','-showcerts')
     if require_hybrid and not re.search(rb'^Negotiated TLS1\.3 group: X25519MLKEM768\r?$',peer,re.M):
         raise ValueError('verified TLS 1.3 handshake did not report X25519MLKEM768')
     return certificates(peer, only_pem=False)
@@ -49,15 +59,13 @@ def check(root, nginx, live, require_hybrid=False):
     if require_hybrid and not live:
         raise ValueError('hybrid negotiation requires a live handshake')
     services = root / 'services'
-    upstreams = [
-        ('verifier',8767,services/'verifier/server.pem',[nginx/'tjipp-api-tls.crt']),
-        ('wallet',8768,services/'wallet/server.pem',[nginx/'tjipp-wallet-tls.crt']),
-        ('idp',9443,root/'public/idp.pem',[nginx/'tjipp-idp-tls.crt']),
-        ('sp',9444,root/'public/sp.pem',[nginx/'tjipp-sp-tls.crt']),
-        ('postgres',15432,root/'postgres/config/server.pem',[services/name/'postgres-ca.pem' for name in ('verifier','wallet','bridge','continuity')]),
-        ('openbao',18210,root/'openbao/config/tls.pem',[services/name/'bao-ca.pem' for name in ('verifier','wallet','bridge')])]
+    trusted = {'verifier':[nginx/'tjipp-api-tls.crt'], 'wallet':[nginx/'tjipp-wallet-tls.crt'],
+               'idp':[nginx/'tjipp-idp-tls.crt'], 'sp':[nginx/'tjipp-sp-tls.crt'],
+               'postgres':[services/name/'postgres-ca.pem' for name in ('verifier','wallet','bridge','continuity')],
+               'openbao':[services/name/'bao-ca.pem' for name in ('verifier','wallet','bridge')]}
     seen = set()
-    for name, port, leaf, trusted in upstreams:
+    for name, (port, relative_leaf) in SERVICE_PEERS.items():
+        leaf = root / relative_leaf
         try:
             chain = certificates(leaf.read_bytes())
             key = ec_spki(chain[0])
@@ -66,7 +74,7 @@ def check(root, nginx, live, require_hybrid=False):
             if key in seen:
                 raise ValueError('separate TLS keys required per service')
             seen.add(key)
-            for ca in trusted:
+            for ca in trusted[name]:
                 for cert in certificates(ca.read_bytes()):
                     ec_spki(cert)
                 # The profile explicitly provisions a trust file for each client.
