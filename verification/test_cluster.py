@@ -785,12 +785,23 @@ class ClusterTests(unittest.TestCase):
                     (3,now-9*DAY,now-DAY),(4,now-9*DAY,None),(5,now-60,None)):
                 db.execute('INSERT INTO openid.enrollment_consents VALUES(%s,%s,%s,%s,%s,%s)',
                     (ident(number),'a'*64,digest,accepted,'SYNTHETIC_PROOF',withdrawn))
+            person, verified, doc_expiry = db.execute(
+                'SELECT person,verified,document_expires FROM openid.profiles WHERE credential=%s',
+                (self.ident,)).fetchone()
+            profile = document().profile()
             for number,state,expiry,event in ((10,'REVOKED',now-10*DAY,now-40*DAY),
                     (11,'ACTIVE',now+DAY,now-40*DAY),(12,'ACTIVE',now-6*DAY,now-40*DAY),
                     (13,'PENDING_REVIEW',None,now-40*DAY),(14,'REVOKED',now-10*DAY,now-DAY)):
                 who=ident(number)
                 db.execute('INSERT INTO openid.credentials VALUES(%s,%s,%s,%s,%s,%s,%s)',
                     (who,'SYNTHETIC_KEY_'+who,'PENDING_REVIEW',now,None,None,who))
+                if state == 'ACTIVE':
+                    sealed = self.enroller.vault.crypt('seal', who, person, profile)
+                    db.execute('INSERT INTO openid.profiles VALUES(%s,%s,%s,%s,%s,%s)',
+                               (who,person,who,json.dumps(sealed),verified,doc_expiry))
+                    db.execute('''INSERT INTO openid.passport_evidence
+                        SELECT %s,policy,signer_key,anchor_key,cms_digest,cms_signature,signer_signature,anchor_signature
+                        FROM openid.passport_evidence WHERE credential=%s''', (who,self.ident))
                 db.execute('UPDATE openid.credentials SET state=%s,created=%s,expires=%s,decision=%s WHERE id=%s',
                     (state,now-40*DAY,expiry,'SYNTHETIC_REVIEW',who))
                 db.execute('INSERT INTO openid.enrollment_consents VALUES(%s,%s,%s,%s,%s,NULL)',
