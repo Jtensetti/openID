@@ -187,7 +187,7 @@ skrivskyddad i IdP, SP och bridge. Inget läge intygar en tillitsnivå.
 PKCS#12 innehåller exakt en privat nyckel med alias `tls`, `idp`,
 `encryption` respektive `sp`. Separata lösenordsfiler och `subject-secret`
 innehåller 43–128 slumpmässiga URL-säkra tecken. Bevara `subject-secret` över
-omstart. Giltiga RSA-certifikat om minst 3072 bitar krävs; interna
+omstart. Strikt läge kräver P-256 med rätt användning för varje roll. Kompatibilitetsläget medger även RSA om minst 3072 bitar. Interna
 TLS-certifikat täcker localhost och 127.0.0.1. TLS, IdP-signering,
 IdP-kryptering och SP har olika nycklar. Saknade filer stoppar starten.
 
@@ -195,6 +195,8 @@ Till nginx exporteras endast interna TLS-certifikat:
 `/etc/nginx/tjipp-api-tls.crt`, `tjipp-wallet-tls.crt`,
 `tjipp-idp-tls.crt` och `tjipp-sp-tls.crt`. Publik HTTPS har separat kedja
 och nyckel under `/etc/letsencrypt/live/tjipp/`.
+
+Vid övergång till EC, kör `python3 deployment/production/transport_check.py --directory "$TJIPP_DIRECTORY" --nginx-directory /etc/nginx` mot den förberedda katalogen. Kontrollera sedan samma kommando med `--live` på driftvärden under det godkända bytet. Det provar TLS med rätt värdnamn och varje explicit klientförtroende till verifierare, plånbok, IdP, SP, PostgreSQL och OpenBao. SQL-förbindelsen går via PostgreSQL:s TLS-förhandling. Utskriften innehåller roll och publik SPKI. Kontrollera även den publika ingressen, OIDC-bakkanalen, AWS-tjänsterna och den oberoende spärrdomänen enligt migrationsinstruktionen.
 
 Sandboxprofilen hämtar den fasta signerade SAML-SP-feeden från
 `https://md.sandbox.swedenconnect.se/metadata/mdx/role/sp.xml` och verifierar
