@@ -22,8 +22,9 @@ ADD --checksum=sha256:4ca4a9394b0c771238a4f73590fdbbc4debad85ed0fa63d026ae1b085d
 ADD --checksum=sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8 https://files.pythonhosted.org/packages/49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl /wheels/typing_extensions-4.16.0-py3-none-any.whl
 ADD --checksum=sha256:0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3 https://files.pythonhosted.org/packages/92/9d/c4e665119135114480843e7ab388fa94d8480650450e6f8e26b70d323a4c/urllib3-2.8.0-py3-none-any.whl /wheels/urllib3-2.8.0-py3-none-any.whl
 
-# Debian trixie-security, Linux amd64. SHA-256 checked against the signed Debian archive.
+# Debian trixie-security plus the versioned liblzma5 update from sid, Linux amd64.
 FROM scratch AS debian-security-updates
+ADD --checksum=sha256:90a74c66778460125de9ad0858edb122567177f60c0a6d7ec37bbb563a392dc4 https://snapshot.debian.org/file/e628c32af67f3394be9bb0c8735e78ce6b9e8c6e /updates/liblzma5.deb
 ADD --checksum=sha256:0637cf06d62cb22ef7b285b2e9b43a2ad6c27efcd6cc477e4b17115ded573031 https://snapshot.debian.org/file/fa5bd984000b45d427c04253b3c028aed24fb1dd /updates/libssl3t64.deb
 ADD --checksum=sha256:23a6f8a774d5dceda5f759b4ecdcdd652dfbefbf8271912e6a7ab0ee3250dc75 https://snapshot.debian.org/file/438e6410ee403c5787b8d4f737a4e8bbe607f287 /updates/libzstd1.deb
 ADD --checksum=sha256:5573474d7bdfab60b27abdb6cbd5c5d4bf898e86d17fd8956eed6a4ebf1a4246 https://snapshot.debian.org/file/0f1ee1102d234e10e51a47312328f83214f66c7b /updates/login.defs.deb
