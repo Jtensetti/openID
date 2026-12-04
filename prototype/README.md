@@ -152,11 +152,11 @@ identitet och är inte en godkänd eller kvalificerad underskriftstjänst.
 |---|---|
 | IdP | Sweden Connect Spring Authentication Server 1.0.3 med lokal autentiseringsprovider. |
 | SP | Sweden Connect/OpenSAML och adapter från Test Client 1.0.19. |
-| SAML | Signerad AuthnRequest via Redirect; signerad Response och signerad/krypterad Assertion via POST. RSA-SHA256/SHA256 för signaturvalidering. |
+| SAML | Signerad AuthnRequest via Redirect; signerad Response och signerad/krypterad Assertion via POST. ECDSA-SHA256 i strikt läge. Kompatibilitetsläget kan även validera RSA-SHA256. |
 | Profil | `urn:openid:lab:simulated`, attribut `displayName=SYNTHETIC-…`. |
 | Tillit | Fasta lokala metadata för en IdP och en SP, med separata signaturnycklar. |
 | Bindning | Issuer, audience, destination, recipient, InResponseTo, RelayState, signatur, tid, replay, engångssession och cookiesbyte. |
-| WebAuthn | Yubico Server 2.10.1, ES256/RS256, användarverifiering, attestering `none`. Challenge, ursprung, RP-ID och signatur kontrolleras. |
+| WebAuthn | Yubico Server 2.10.1, ES256 (även RS256 i kompatibilitetsläget), användarverifiering, attestering `none`. Challenge, ursprung, RP-ID och signatur kontrolleras. |
 | Livscykel | PENDING → PROOFED → ACTIVE; utgång och permanent spärr. Ersättning spärrar den gamla nyckeln atomärt och testas utan supportgränssnitt. |
 | Spärr | Samma lokala register läses av IdP och SP. Ny credential återupplivar inte gamla sessioner. |
 | Tider | Begäran/godkännande 60 s, Assertion 30 s, mottaget svar inom ±5 s från IssueInstant, SP-session högst 5 min. SSO avstängt. |
