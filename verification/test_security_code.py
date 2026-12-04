@@ -7,7 +7,7 @@ from pathlib import Path
 from federation import FederationServer
 import test_identity
 from test_identity import AUDIENCE, document
-from test_wallet import crypt
+from test_wallet import crypt, signed_wallet_command
 from wallet import Wallet, SecurityCodeError, SECURITY_CODE_ATTEMPTS, weak_security_code
 
 
@@ -28,7 +28,8 @@ class SecurityCodeTests(unittest.TestCase):
         self.wallet.activate(self.ident, 'REVIEW-fixture-001')
 
     def run_action(self, action, request=None, **extra):
-        return self.wallet.execute(self.sign(action, request) | extra)
+        challenge = self.wallet.challenge({'credentialId': self.ident, 'action': action, 'requestId': request})
+        return self.wallet.execute(signed_wallet_command(challenge, self.keys[0]['privateKey'], **extra))
 
     def start(self, level='pin', message=None):
         return self.wallet.federation_start('_signed_saml_flow', AUDIENCE, message, level)
@@ -113,6 +114,29 @@ class SecurityCodeTests(unittest.TestCase):
             crypt.assert_not_called()
         self.assertEqual(4,self.execute()['securityCode']['attemptsRemaining'])
 
+    def test_v2_code_transcript(self):
+        from wallet import execution_bytes
+        challenge = self.wallet.challenge({'credentialId': self.ident, 'action': 'set-pin', 'requestId': None})
+        raw = base64.b64decode(challenge['signingInput'])
+        envelope = json.loads(raw)
+        nonce = 'b1' * 32
+        self.assertEqual(2, envelope['version'])
+        values = {'codeNonce': nonce, 'newPin': '482917'}
+        self.assertEqual(b'Tjipp-Wallet-Code-v2\0' + raw + b'\0' + bytes.fromhex(nonce) + b'\0\x00482917',
+                         execution_bytes(raw, envelope, values))
+        for changed in ({'newPin': '739154'}, {'pin': '482917'}, {'codeNonce': 'a2' * 32}):
+            self.assertNotEqual(execution_bytes(raw, envelope, values),
+                                execution_bytes(raw, envelope, values | changed))
+        with self.assertRaises(ValueError):
+            execution_bytes(raw, envelope | {'version': 1}, values)
+        pending = self.wallet.challenges[challenge['id']]['payload']
+        self.assertNotIn(nonce.encode(), pending)
+        self.assertNotIn(b'482917', pending)
+        command = signed_wallet_command(challenge, self.keys[0]['privateKey'], newPin='482917')
+        with self.assertRaises(ValueError):
+            self.wallet.execute(command | {'newPin': '739154'})
+        self.assertFalse(self.execute()['securityCode']['set'])
+
     def test_code_is_not_stored_readably(self):
         self.run_action('set-pin', newPin='482917')
         self.assertNotIn(b'482917', self.db.read_bytes())
@@ -121,7 +145,7 @@ class SecurityCodeTests(unittest.TestCase):
         other.activate(ident, 'REVIEW-fixture-002')
         self.wallet, keep = other, self.wallet
         challenge = other.challenge({'credentialId': ident, 'action': 'set-pin', 'requestId': None})
-        other.execute({'challengeId': challenge['id'], 'signature': crypt(op='sign', key=self.keys[1]['privateKey'], payload=challenge['signingInput']), 'newPin': '482917'})
+        other.execute(signed_wallet_command(challenge, self.keys[1]['privateKey'], newPin='482917'))
         import sqlite3
         hashes = [sqlite3.connect(db).execute('SELECT hash FROM security_codes').fetchone()[0] for db in (keep.path, other.path)]
         self.assertNotEqual(*hashes)  # per-credential and per-key HMAC: equal codes do not look equal

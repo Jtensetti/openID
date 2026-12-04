@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from age_issuance import AgeIssuance
+from test_passport_revocation import synthetic_evidence
 from identity import VerifiedDocument
 from test_wallet import crypt
 from wallet import Wallet
@@ -21,11 +22,11 @@ class AgeIssuanceTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
-        self.time = 1794096000
+        self.time = int(time.time())
         self.wallet = Wallet(Path(self.directory.name)/'wallet.sqlite', 'https://issuer.example', clock=lambda: self.time)
         identity = dict(givenNames='ALICE', familyName='SYNTHETIC', birthDateMrz='900101', nationality='UTO',
                         issuingState='UTO', documentNumber='TEST00001', documentExpires='2030-10-19')
-        document = VerifiedDocument(b'synthetic-image', identity, 'CHECKED_CRL', 4102444800)
+        document = VerifiedDocument(b'synthetic-image', identity, 'CHECKED_CRL', 4102444800, synthetic_evidence())
         # Image decoding and passport authentication have their own test suites.
         with patch.object(VerifiedDocument, 'profile', return_value=identity):
             self.ident = self.wallet.enroll(self.keys[0]['publicKey'], document)['id']
@@ -149,7 +150,6 @@ class AgeIssuanceTests(unittest.TestCase):
         from test_age_dc_backend import holder
         from age_dc_backend import MdocDcBackend
         import secrets
-        self.time = int(time.time())
         signed = {}
         def issue(public_keys, valid_until):
             signed.update(holder(dict(operation='issue', publicKeys=public_keys, validUntil=valid_until)))

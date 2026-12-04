@@ -42,7 +42,18 @@ public class IdpApplication {
       http.csrf(AbstractHttpConfigurer::disable);
       http.csrf(csrf -> csrf.ignoringRequestMatchers(oidc ? new String[]{"/saml2/post/authn", "/oidc/token"} : new String[]{"/saml2/post/authn"}));
       if (oidc) configurer.protocol(se.swedenconnect.spring.authnserver.oidc.config.OidcProviderConfigurer.class,
-          op -> op.attributeMapping(lab.phone.PhoneAttributes.oidcMapping()).requirePkce(true));
+          op -> {
+            op.attributeMapping(lab.phone.PhoneAttributes.oidcMapping()).requirePkce(true);
+            if (lab.FederationCrypto.ecOnly()) op.discoveryEndpoint(endpoint -> endpoint.providerMetadataCustomizer(md -> {
+              var es256 = com.nimbusds.jose.JWSAlgorithm.ES256;
+              md.setTokenEndpointJWSAlgs(java.util.List.of(es256));
+              md.setRequestObjectJWSAlgs(md.getRequestObjectJWSAlgs().stream()
+                  .filter(alg -> alg.equals(es256) || alg.getName().equals("none")).toList());
+              // This registration has signing keys only and never negotiates JWE responses.
+              md.setIDTokenJWEAlgs(null); md.setIDTokenJWEEncs(null);
+              md.setUserInfoJWEAlgs(null); md.setUserInfoJWEEncs(null);
+            }));
+          });
       configurer.authnFlowMaxAge(java.time.Duration.ofSeconds(phone ? 120 : 60));
       if (phone) {
         var mapping = lab.phone.PhoneAttributes.mapping();
@@ -51,7 +62,13 @@ public class IdpApplication {
         configurer.protocol(se.swedenconnect.spring.authnserver.saml.config.Saml2IdpConfigurer.class,
             saml -> saml.attributeMapping(mapping).attributeProducers(producers -> {
               producers.forEach(producer -> {
-                if (producer instanceof se.swedenconnect.spring.authnserver.saml.attributes.release.SwedenConnectAttributeProducer sc) sc.setAttributeMapping(mapping);
+                if (producer instanceof se.swedenconnect.spring.authnserver.saml.attributes.release.SwedenConnectAttributeProducer sc) {
+                  sc.setAttributeMapping(mapping);
+                  var credential = saml.getSignCredential();
+                  if (credential != null && credential.getPublicKey() instanceof java.security.interfaces.ECPublicKey)
+                    sc.setSadFactory(new EcSadFactory(saml.getEntityId(),
+                        new se.swedenconnect.security.credential.opensaml.OpenSamlCredential(credential)));
+                }
               });
               if (sandbox) producers.add(lab.phone.PhoneAttributes::sandboxRelease);
             }));

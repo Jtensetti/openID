@@ -2,7 +2,6 @@ package lab;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.nimbusds.jose.*;
-import com.nimbusds.jose.crypto.RSASSASigner;
 import com.nimbusds.jwt.*;
 import com.nimbusds.oauth2.sdk.*;
 import com.nimbusds.oauth2.sdk.auth.PrivateKeyJWT;
@@ -13,7 +12,6 @@ import com.nimbusds.openid.connect.sdk.claims.*;
 import com.nimbusds.openid.connect.sdk.validators.IDTokenValidator;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
-import java.security.interfaces.RSAPublicKey;
 import java.time.Instant;
 import java.util.*;
 import lab.phone.*;
@@ -32,8 +30,8 @@ final class PilotOidcClient {
   private final IDTokenValidator validator;
   PilotOidcClient(TestKeys keys, String issuer, String base, PhoneBridge bridge) throws Exception {
     this.keys=keys;this.issuer=issuer;this.base=base;this.client=base+"/sp";this.bridge=bridge;
-    validator=new IDTokenValidator(new Issuer(issuer),new ClientID(client),JWSAlgorithm.RS256,
-        new com.nimbusds.jose.jwk.JWKSet(se.swedenconnect.spring.authnserver.oidc.keys.SigningKey.activeDefault(keys.credential("idp")).getPublicJwk()));
+    validator=new IDTokenValidator(new Issuer(issuer),new ClientID(client),FederationCrypto.algorithm(keys.certificate("idp")),
+        new com.nimbusds.jose.jwk.JWKSet(FederationCrypto.publicJwk(keys.certificate("idp"), null)));
     validator.setMaxClockSkew(0);
   }
   boolean handle(HttpExchange x) throws Exception {
@@ -83,10 +81,10 @@ final class PilotOidcClient {
     if(success.getAuthorizationCode()==null || success.getIDToken()!=null || success.getAccessToken()!=null)throw new IllegalStateException();
     URI tokenEndpoint=URI.create(issuer+"/oidc/token");
     Date now=new Date();
-    var assertion=new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID("pilot-sp").build(),new JWTClaimsSet.Builder()
+    var assertion=new SignedJWT(new JWSHeader.Builder(FederationCrypto.algorithm(keys.certificate("sp"))).keyID("pilot-sp").build(),new JWTClaimsSet.Builder()
         .issuer(client).subject(client).audience(tokenEndpoint.toString()).issueTime(now)
         .expirationTime(new Date(now.getTime()+30000)).jwtID(UUID.randomUUID().toString()).build());
-    assertion.sign(new RSASSASigner(keys.credential("sp").getPrivateKey()));
+    assertion.sign(FederationCrypto.signer(keys.certificate("sp").getPublicKey(), keys.credential("sp").getPrivateKey()));
     var request=new TokenRequest(tokenEndpoint,new PrivateKeyJWT(assertion),new AuthorizationCodeGrant(success.getAuthorizationCode(),URI.create(base+"/oidc/callback"),p.verifier())).toHTTPRequest();
     request.setConnectTimeout(5000);request.setReadTimeout(10000);request.setFollowRedirects(false);
     var http=request.send();

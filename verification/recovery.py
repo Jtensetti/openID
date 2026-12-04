@@ -159,6 +159,8 @@ def restore(source, destination, identity_key=None, *, require_continuity=False,
             db.execute('PRAGMA synchronous=FULL')
             db.execute('BEGIN IMMEDIATE')
             # This also upgrades older backups which predate the attempt ledger.
+            db.execute("CREATE TABLE IF NOT EXISTS passport_issuance(id INTEGER PRIMARY KEY CHECK(id=1), policy TEXT NOT NULL, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)))")
+            db.execute("INSERT INTO passport_issuance VALUES(1,?,0) ON CONFLICT(id) DO UPDATE SET enabled=0", ('60607fd9358f61e1b51d13448638eb2a37d3149285c7121610181a1237f2fcd0',))
             db.execute('CREATE TABLE IF NOT EXISTS enrollment_quarantine (id INTEGER PRIMARY KEY CHECK(id=1), until_epoch INTEGER NOT NULL CHECK(until_epoch>=0))')
             db.execute('INSERT INTO enrollment_quarantine VALUES(1,?) ON CONFLICT(id) DO UPDATE SET until_epoch=max(enrollment_quarantine.until_epoch,excluded.until_epoch)',
                 (int(time.time())+86400,))

@@ -23,6 +23,12 @@ public final class Metadata {
         Base64.getEncoder().encodeToString(keys.certificate(alias).getEncoded()) +
         "</ds:X509Certificate></ds:X509Data></ds:KeyInfo></md:KeyDescriptor>";
   }
+  private static String recipientKeys(TestKeys keys) throws Exception {
+    String signing = key(keys, "sp");
+    if (!FederationCrypto.ecOnly()) return signing;
+    return signing.replace("<md:KeyDescriptor>", "<md:KeyDescriptor use=\"signing\">")
+        + key(keys, "sp-encryption").replace("<md:KeyDescriptor>", "<md:KeyDescriptor use=\"encryption\">");
+  }
   private static String header(String entity) {
     return "<md:EntityDescriptor xmlns:md=\"urn:oasis:names:tc:SAML:2.0:metadata\" xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\" entityID=\"" + entity + "\">";
   }
@@ -36,7 +42,7 @@ public final class Metadata {
     return header(base + "/sp") + """
         <md:SPSSODescriptor AuthnRequestsSigned="true" WantAssertionsSigned="true" protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
         <md:Extensions><mdui:UIInfo xmlns:mdui="urn:oasis:names:tc:SAML:metadata:ui"><mdui:DisplayName xml:lang="sv">%s</mdui:DisplayName></mdui:UIInfo></md:Extensions>
-        """.formatted(phone ? lab.phone.PhoneBridge.SERVICE : "Lokal syntetisk testtjänst") + key(keys, "sp") + """
+        """.formatted(phone ? lab.phone.PhoneBridge.SERVICE : "Lokal syntetisk testtjänst") + recipientKeys(keys) + """
         <md:NameIDFormat>urn:oasis:names:tc:SAML:2.0:nameid-format:transient</md:NameIDFormat>
         <md:AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="%s/acs" index="0" isDefault="true"/>%s
         <md:AttributeConsumingService index="0" isDefault="true"><md:ServiceName xml:lang="sv">openID</md:ServiceName>%s</md:AttributeConsumingService>
@@ -52,7 +58,7 @@ public final class Metadata {
         <md:Extensions><mdattr:EntityAttributes xmlns:mdattr="urn:oasis:names:tc:SAML:metadata:attribute"><saml:Attribute xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" Name="http://macedir.org/entity-category" NameFormat="urn:oasis:names:tc:SAML:2.0:attrname-format:uri"><saml:AttributeValue>%s</saml:AttributeValue></saml:Attribute></mdattr:EntityAttributes></md:Extensions>
         <md:SPSSODescriptor AuthnRequestsSigned="true" WantAssertionsSigned="true" protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
         <md:Extensions><mdui:UIInfo xmlns:mdui="urn:oasis:names:tc:SAML:metadata:ui"><mdui:DisplayName xml:lang="sv">%s</mdui:DisplayName></mdui:UIInfo></md:Extensions>
-        """.formatted(SIGSERVICE, lab.phone.PhoneBridge.SERVICE) + key(keys, "sp") + """
+        """.formatted(SIGSERVICE, lab.phone.PhoneBridge.SERVICE) + recipientKeys(keys) + """
         <md:NameIDFormat>urn:oasis:names:tc:SAML:2.0:nameid-format:transient</md:NameIDFormat>
         <md:AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="%s/sign/acs" index="0" isDefault="true"/>
         <md:AttributeConsumingService index="0" isDefault="true"><md:ServiceName xml:lang="sv">openID underskrift</md:ServiceName>%s</md:AttributeConsumingService>
@@ -62,7 +68,10 @@ public final class Metadata {
   public static String idp(TestKeys keys, String base) throws Exception {
     String credentials = key(keys, "idp");
     var encryption = keys.directory().resolve("idp-encryption.crt");
-    if (java.nio.file.Files.exists(encryption)) {
+    if (FederationCrypto.ecOnly()) {
+      credentials = credentials.replace("<md:KeyDescriptor>", "<md:KeyDescriptor use=\"signing\">")
+          + key(keys, "encryption").replace("<md:KeyDescriptor>", "<md:KeyDescriptor use=\"encryption\">");
+    } else if (java.nio.file.Files.exists(encryption)) {
       try (var input = java.nio.file.Files.newInputStream(encryption)) {
         var certificate = (java.security.cert.X509Certificate) java.security.cert.CertificateFactory.getInstance("X.509").generateCertificate(input);
         certificate.checkValidity();

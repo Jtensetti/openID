@@ -90,6 +90,17 @@ class PassportVerifierTest {
     var digest = MessageDigest.getInstance(hash);
     return new SODFile(hash, signature, Map.of(1,digest.digest(dg1),2,digest.digest(dg2)), signerKey.getPrivate(), signer).getEncoded();
   }
+  @Test void policyFollowsActualDocumentSignerAnchorAndAlgorithm() throws Exception {
+    var proof = new PassportVerifier(Set.of(ca), List.of(), CLOCK, "ec").verify(sod,dg1,dg2).passportEvidence();
+    assertEquals(java.util.HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(ca.getPublicKey().getEncoded())), proof.get("anchorKey"));
+    assertNotEquals(proof.get("anchorKey"),proof.get("signerKey"));
+    for (String rule : List.of("key="+proof.get("signerKey"), "key="+proof.get("anchorKey"),
+        "oid="+proof.get("cmsSignature"), "oid="+proof.get("cmsDigest"))) {
+      var restricted = new PassportVerifier(Set.of(ca), List.of(), CLOCK, "ec;"+rule);
+      assertThrows(PassportVerifier.Rejected.class, () -> restricted.verify(sod,dg1,dg2));
+    }
+    assertThrows(IllegalArgumentException.class, () -> new PassportVerifier(Set.of(ca),List.of(),CLOCK,"any"));
+  }
   @Test void verifiesRealCmsPkixHashesAndExtractsOnlySignedPortrait() throws Exception {
     var result = verifier.verify(sod,dg1,dg2);
     assertArrayEquals(image,result.portrait()); assertEquals(LocalDate.of(2030,10,19),result.expires());
@@ -222,6 +233,16 @@ class PassportVerifierTest {
       assertEquals("VERIFIED",lab.proofing.CrlCommand.validate(next,previous,Set.of(ca),CLOCK).get("status"));
     assertEquals("VERIFIED",lab.proofing.CrlCommand.validate(first,first,Set.of(ca),CLOCK).get("status"));
     assertEquals(NOW.plusSeconds(7200).getEpochSecond(),lab.proofing.CrlCommand.validate(next,first,Set.of(ca),CLOCK).get("validUntil"));
+  }
+  @Test void crlUpdateAcceptsAReplacementWhenThePreviousSigningAnchorHasBeenRemoved() throws Exception {
+    var nextKey = key();
+    var replacement = certificate(nextKey, "CN=SYNTHETIC-CSCA", nextKey, "CN=SYNTHETIC-CSCA", true);
+    var old = numberedCrl(caKey, "CN=SYNTHETIC-CSCA", 5, NOW.minusSeconds(120), NOW.plusSeconds(60)).getEncoded();
+    var next = numberedCrl(nextKey, "CN=SYNTHETIC-CSCA", 6, NOW.minusSeconds(60), NOW.plusSeconds(3600)).getEncoded();
+    var older = numberedCrl(nextKey, "CN=SYNTHETIC-CSCA", 4, NOW.minusSeconds(60), NOW.plusSeconds(3600)).getEncoded();
+    assertEquals("VERIFIED", lab.proofing.CrlCommand.validate(next, old, Set.of(replacement), CLOCK).get("status"));
+    assertThrows(IllegalArgumentException.class, () -> lab.proofing.CrlCommand.validate(older, old, Set.of(replacement), CLOCK));
+    assertThrows(IllegalArgumentException.class, () -> lab.proofing.CrlCommand.validate(old, null, Set.of(replacement), CLOCK));
   }
   @Test void crlUpdateRejectsRollbackAndReusedNumberWithChangedContent() throws Exception {
     var current=numberedCrl(caKey,"CN=SYNTHETIC-CSCA",2,NOW.minusSeconds(60),NOW.plusSeconds(3600)).getEncoded();

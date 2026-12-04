@@ -16,7 +16,7 @@ import time
 import unittest
 import urllib.request
 
-from test_wallet import crypt
+from test_wallet import signed_wallet_command, crypt
 from test_identity import document
 
 DSN = os.environ.get('OPENID_TEST_POSTGRES')
@@ -117,10 +117,10 @@ class ClusterTests(unittest.TestCase):
         self.sql('bob','SELECT approve_activation(%s)',(proposal,))
         return proposal
 
-    def signed(self, action='snapshot', req=None, key=0, store=None):
+    def signed(self, action='snapshot', req=None, key=0, store=None, **codes):
         ident=hashlib.sha256(base64.b64decode(self.keys[key]['publicKey'])).hexdigest()
         c=(store or self.a).challenge({'credentialId':ident,'action':action,'requestId':req})
-        return {'challengeId':c['id'],'signature':crypt(op='sign',key=self.keys[key]['privateKey'],payload=c['signingInput'])}
+        return signed_wallet_command(c, self.keys[key]['privateKey'], **codes)
 
     def test_two_roles_and_activation_replay(self):
         proposal=self.activate()
@@ -272,6 +272,7 @@ class ClusterTests(unittest.TestCase):
             self.assertFalse(db.execute("SELECT has_table_privilege('test_enroller','openid.credential_persons','INSERT,UPDATE,DELETE')").fetchone()[0])
             migration7=(Path(__file__).parents[1]/'deployment/cluster/migrate-6-to-7.sql').read_text()
             db.execute(migration7,prepare=False)
+            db.execute((Path(__file__).parents[1]/'deployment/cluster/passport-policy-upgrade.sql').read_text(),prepare=False)
             self.assertEqual([(7,)],db.execute('SELECT version FROM openid.schema_version').fetchall())
             self.assertEqual(before,db.execute('SELECT * FROM openid.profiles ORDER BY credential').fetchall())
             self.assertEqual(links,db.execute('SELECT credential,person FROM openid.credential_persons ORDER BY credential').fetchall())
@@ -910,9 +911,9 @@ class ClusterTests(unittest.TestCase):
         from wallet import SecurityCodeError
         self.activate()
         with self.assertRaises(SecurityCodeError) as weak:
-            self.a.execute(self.signed('set-pin')|{'newPin':'123456'})
+            self.a.execute(self.signed('set-pin',newPin='123456'))
         self.assertEqual('PIN_WEAK',weak.exception.code)
-        self.a.execute(self.signed('set-pin')|{'newPin':'482917'})
+        self.a.execute(self.signed('set-pin',newPin='482917'))
         r=self.a.federation_start('_shared_signing','https://rp.example.test','SYNTHETIC document 42','pin')
         inspected=self.b.execute(self.signed('inspect',r['id'],store=self.b))['requests'][0]
         self.assertEqual(('SYNTHETIC document 42','pin'),(inspected['signMessage'],inspected['verification']))
@@ -921,9 +922,9 @@ class ClusterTests(unittest.TestCase):
             with self.subTest(field=field),self.assertRaises(self.psycopg.Error):
                 self.sql('wallet','UPDATE federation_requests SET '+field+'=%s WHERE id=%s',(value,r['id']))
         with self.assertRaises(SecurityCodeError) as wrong:
-            self.b.execute(self.signed('sign',r['id'],store=self.b)|{'pin':'482918'})
+            self.b.execute(self.signed('sign',r['id'],store=self.b,pin='482918'))
         self.assertEqual(('PIN_INCORRECT',4),(wrong.exception.code,wrong.exception.remaining))
-        self.a.execute(self.signed('sign',r['id'])|{'pin':'482917'})
+        self.a.execute(self.signed('sign',r['id'],pin='482917'))
         result=self.b.federation_result('consume',r['id'],r['secret'],'_shared_signing','https://rp.example.test')
         self.assertEqual('pin',result['verification'])
         self.assertEqual(hashlib.sha256(b'SYNTHETIC document 42').hexdigest(),result['signMessageSha256'])
@@ -931,9 +932,9 @@ class ClusterTests(unittest.TestCase):
 
     def test_parallel_wrong_codes_lock_once_and_service_role_cannot_read_or_reset_verifiers(self):
         from wallet import SecurityCodeError
-        self.activate();self.a.execute(self.signed('set-pin')|{'newPin':'482917'})
+        self.activate();self.a.execute(self.signed('set-pin',newPin='482917'))
         r=self.a.federation_start('_pin_lock','https://rp.example.test',level='pin')
-        attempts=[self.signed('approve',r['id'])|{'pin':'482918'} for _ in range(10)]
+        attempts=[self.signed('approve',r['id'],pin='482918') for _ in range(10)]
         def wrong(attempt):
             try:self.b.execute(attempt);return 'unexpected approval'
             except SecurityCodeError as e:return e.code
@@ -941,7 +942,7 @@ class ClusterTests(unittest.TestCase):
         self.assertEqual(4,results.count('PIN_INCORRECT'));self.assertEqual(6,results.count('PIN_LOCKED'))
         self.a.close();self.a=self.store('wallet')
         with self.assertRaises(SecurityCodeError) as locked:
-            self.a.execute(self.signed('set-pin')|{'pin':'482917','newPin':'739154'})
+            self.a.execute(self.signed('set-pin',pin='482917',newPin='739154'))
         self.assertEqual('PIN_LOCKED',locked.exception.code)
         for role in ('wallet','enroller','maintenance','auditor'):
             for statement in ('SELECT hash FROM security_codes','UPDATE security_codes SET failures=0,locked=0','DELETE FROM security_codes'):
@@ -1164,6 +1165,8 @@ class ClusterTests(unittest.TestCase):
             self.assertGreaterEqual(admin.execute('SELECT until_epoch-extract(epoch FROM clock_timestamp()) FROM openid.enrollment_quarantine').fetchone()[0],86390)
             # Test-only boundary simulation. No service role has this update permission.
             admin.execute('UPDATE openid.enrollment_quarantine SET until_epoch=0')
+            self.assertEqual(0,admin.execute('SELECT enabled FROM openid.passport_issuance').fetchone()[0])
+            admin.execute('UPDATE openid.passport_issuance SET enabled=1')
         self.assertEqual(2,enroller.biometric_attempt(document()))  # spent attempts survive COPY/restore
         with self.assertRaises(ValueError):enroller.enroll(self.keys[0]['publicKey'],document())
         ident=enroller.enroll(self.keys[2]['publicKey'],document())['id']

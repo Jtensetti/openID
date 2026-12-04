@@ -18,18 +18,18 @@ from sqlite_retention import database_identity
 
 MAX_BYTES = 8 * 1024 * 1024
 DEADLINE = 30
-ERASE = {'profiles': ('registry_bindings', 'profiles'), 'securityCodes': ('security_codes',),
+ERASE = {'profiles': ('registry_bindings', 'passport_evidence', 'profiles'), 'securityCodes': ('security_codes',),
          'authentication': ('requests', 'challenges'), 'signatures': (),
          'consents': ('credential_consents', 'enrollment_consents', 'enrollment_policies'),
          'contacts': ('revocation_codes', 'test_beta_revocation_codes', 'notice_outbox', 'notice_contacts'),
          'lifecycle': ('events', 'activation_proposals', 'operator_events', 'profile_evidence', 'registry_evidence')}
-ORDER = ('registry_bindings', 'profiles', 'security_codes', 'requests', 'challenges', 'federation_requests',
+ORDER = ('registry_bindings', 'passport_evidence', 'profiles', 'security_codes', 'requests', 'challenges', 'federation_requests',
          'credential_consents', 'enrollment_consents', 'enrollment_policies',
          'revocation_codes', 'test_beta_revocation_codes', 'notice_outbox', 'notice_contacts', 'events',
          'activation_proposals', 'operator_events', 'profile_evidence', 'registry_evidence')
 KEYS = {'enrollment_policies': 'digest', 'notice_outbox': 'event',
         'registry_evidence': 'reference',
-        **{t: 'credential' for t in ('registry_bindings', 'profiles', 'security_codes', 'credential_consents',
+        **{t: 'credential' for t in ('registry_bindings', 'passport_evidence', 'profiles', 'security_codes', 'credential_consents',
             'notice_contacts', 'revocation_codes', 'test_beta_revocation_codes', 'profile_evidence')},
         **{t: 'id' for t in ('requests', 'challenges', 'federation_requests',
             'enrollment_consents', 'events', 'activation_proposals', 'operator_events')}}
@@ -129,7 +129,7 @@ def scope(ctx, config, *, replay=False):
     # A handler can resolve a single orphaned key, but the program cannot prove
     # that several unlinked keys belong to the same person.
     if unlinked and len(known) > 1: raise ValueError('unlinked keys require separate verified cases')
-    for table in ('security_codes', 'requests', 'challenges', 'federation_requests', 'events',
+    for table in ('passport_evidence', 'security_codes', 'requests', 'challenges', 'federation_requests', 'events',
                   'activation_proposals', 'operator_events', 'profile_evidence',
                   'credential_consents', 'notice_contacts', 'notice_outbox', 'revocation_codes', 'test_beta_revocation_codes'):
         ctx.get(table, 'credential', ids)
