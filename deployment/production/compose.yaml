@@ -460,6 +460,7 @@ services:
     - -jar
     - /app/prototype/target/isolated-eid-lab.jar
     environment:
+      TJIPP_OIDC_TLS_PINS: "${TJIPP_OIDC_TLS_PINS:-}"
       TJIPP_FEDERATION_MODE: "${TJIPP_FEDERATION_MODE:-compatible}"
       AWS_EC2_METADATA_DISABLED: 'true'
       AWS_SHARED_CREDENTIALS_FILE: /dev/null

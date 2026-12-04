@@ -3,6 +3,8 @@
 Uses the actual runtime entrypoints and role-separated files with synthetic data.
 The ingress is a test relay, not the deployed nginx or a federation connection.
 """
+import base64
+import hashlib
 import http.client
 import http.server
 import json
@@ -64,6 +66,15 @@ class RuntimeFixture:
         self.run(['openssl', 'req', '-x509', *ingress_key, '-nodes', '-days', '1', '-subj', '/CN=idp.example.test',
                   '-addext', 'subjectAltName=DNS:idp.example.test,DNS:sp.example.test'+('' if api_host is None else ',DNS:'+api_host),
                   '-keyout', str(self.root / 'ingress.key'), '-out', str(self.root / 'ingress.crt')])
+        self.issuer_pins = None
+        if strict:
+            standby = self.root / 'ingress-standby.key'
+            self.run(['openssl', 'genpkey', '-algorithm', 'EC', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-out', str(standby)])
+            pins = []
+            for key in (self.root / 'ingress.key', standby):
+                public = subprocess.check_output(['openssl', 'pkey', '-in', str(key), '-pubout', '-outform', 'DER'])
+                pins.append(base64.b64encode(hashlib.sha256(public).digest()).decode())
+            self.issuer_pins = ','.join(pins)
         self.trust_password = secrets.token_urlsafe(32)
         self.run(['keytool', '-importcert', '-noprompt', '-alias', 'ingress', '-file', str(self.root / 'ingress.crt'),
                   '-keystore', str(self.root / 'trust.p12'), '-storetype', 'PKCS12',
@@ -89,6 +100,7 @@ class RuntimeFixture:
         command = ['java', '-Xmx256m', '-Djavax.net.ssl.trustStore=' + str(self.root / 'trust.p12'),
                    '-Djavax.net.ssl.trustStorePassword=' + self.trust_password, '-jar', jar, 'runtime-' + role,
                    str(self.idp if role == 'idp' else self.sp), str(socket), str(self.origins), str(self.federation)]
+        if role == 'sp' and self.issuer_pins: command.insert(1, '-Dtjipp.oidc.tlsPins=' + self.issuer_pins)
         if role == 'idp': command.append(str(self.state))
         return command
 

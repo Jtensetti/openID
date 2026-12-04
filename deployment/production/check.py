@@ -1,5 +1,6 @@
 """Check the one PG/OpenBao runtime; never provisions resources or approves a release."""
 import argparse
+import base64
 import importlib.util
 import json
 import os
@@ -88,6 +89,16 @@ def check_compose(config, image_id, directory):
         env = dict(ENVIRONMENTS[name])
         if name in ('idp', 'sp'):
             env['TJIPP_FEDERATION_MODE'] = federation_mode
+        if name == 'sp':
+            pins = service.get('environment', {}).get('TJIPP_OIDC_TLS_PINS')
+            require(isinstance(pins, str), 'explicit SP transport configuration required')
+            if pins or federation_mode == 'ec-only':
+                entries = pins.split(',')
+                require(len(set(entries)) == 2 and len(entries) == 2, 'two distinct issuer pins required')
+                for encoded in entries:
+                    decoded = base64.b64decode(encoded, validate=True)
+                    require(len(decoded) == 32 and base64.b64encode(decoded).decode() == encoded, 'canonical SHA-256 pin required')
+            env['TJIPP_OIDC_TLS_PINS'] = pins
         if name == 'verifier':
             value = service.get('environment', {}).get('TJIPP_PASSPORT_POLICY')
             require(isinstance(value, str), 'explicit passport policy required')

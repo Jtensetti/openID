@@ -119,6 +119,9 @@ class ComposeTests(unittest.TestCase):
     def test_both_federation_roles_share_one_mode_and_passport_policy_is_validated(self):
         for role in ('idp','sp'):
             self.data['services'][role]['environment']['TJIPP_FEDERATION_MODE']='ec-only'
+        import base64
+        self.data['services']['sp']['environment']['TJIPP_OIDC_TLS_PINS'] = ','.join(
+            base64.b64encode(bytes([i])*32).decode() for i in (0, 1))
         verifier=self.data['services']['verifier']['environment']
         verifier['TJIPP_PASSPORT_POLICY']='ec;key='+'a'*64
         self.check()
