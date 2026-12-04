@@ -13,10 +13,15 @@ concurrency:
 jobs:
   server:
     uses: ./.github/workflows/prototype.yml
+    with:
+      export-maven-inputs: true
   registry:
     uses: ./.github/workflows/cluster.yml
   pilot:
+    needs: server
     uses: ./.github/workflows/pilot-runtime.yml
+    with:
+      use-verified-maven-inputs: true
   iphone:
     uses: ./.github/workflows/ios.yml
   deployment:

@@ -7,12 +7,12 @@
   "sourceFiles": {
     "go.mod": {
       "upstreamSHA256": "0772108dc0425cf85c3d381af93c98c0b4e8098650ba137d142bb60b4a4d5ecb",
-      "modifiedSHA256": "1b9f71485061d7f368406984744ac06e6281f7a4a4dc3a8f598d1077497011dd",
+      "modifiedSHA256": "bf8ba2ea30c9e94b351cc437a00622baea7fb19365b8b2ed676bc301e839d094",
       "replacement": "openbao.go.mod"
     },
     "go.sum": {
       "upstreamSHA256": "6b2f23c2473959797f3c340928e91aea4a2f8b9fd8beb95befc24afe3b6c4103",
-      "modifiedSHA256": "8de013c274996938fa450153a38b01f2a3de152f332c90fb97f5e2c73f3f3d4d",
+      "modifiedSHA256": "e1c5d589a8cc503c44e54fa353b81faca09a0363b1c2fafc928350203b5862d8",
       "replacement": "openbao.go.sum"
     },
     "internal/vault/login_mfa.go": {

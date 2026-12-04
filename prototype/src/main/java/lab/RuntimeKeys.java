@@ -33,11 +33,15 @@ public final class RuntimeKeys implements ServiceKeys {
         role + ".password", peer + ".crt"));
     if (role.equals("idp")) expected.addAll(Set.of("subject-secret", "encryption.p12", "encryption.password"));
     else expected.add("idp-encryption.crt");
+    if (FederationCrypto.ecOnly()) {
+      if (role.equals("idp")) expected.add("sp-encryption.crt");
+      else expected.addAll(Set.of("sp-encryption.p12","sp-encryption.password"));
+    }
     try (var files = Files.list(directory)) {
       if (!files.map(p -> p.getFileName().toString()).collect(java.util.stream.Collectors.toSet()).equals(expected))
         throw new IllegalArgumentException("Unexpected or missing service credential file");
     }
-    for (String alias : role.equals("idp") ? List.of("tls", role, "encryption") : List.of("tls", role)) {
+    for (String alias : role.equals("idp") ? List.of("tls", role, "encryption") : (FederationCrypto.ecOnly() ? List.of("tls", role, "sp-encryption") : List.of("tls", role))) {
       String password = new String(readPrivate(alias + ".password", 256), java.nio.charset.StandardCharsets.US_ASCII).strip();
       if (!password.matches("[A-Za-z0-9_-]{43,128}")) throw new IllegalArgumentException("Strong private store password required");
       var store = KeyStore.getInstance("PKCS12");
@@ -45,11 +49,11 @@ public final class RuntimeKeys implements ServiceKeys {
       if (!new HashSet<>(Collections.list(store.aliases())).equals(Set.of(alias)) || !store.isKeyEntry(alias))
         throw new IllegalArgumentException("Exactly one service private key required");
       var cert = (X509Certificate) store.getCertificate(alias);
-      validateCertificate(cert);
+      validateCertificate(cert, alias);
       var challenge = new byte[32]; new SecureRandom().nextBytes(challenge);
-      var signature = Signature.getInstance("SHA256withRSA");
+      var signature = Signature.getInstance(cert.getPublicKey() instanceof RSAPublicKey ? "SHA256withRSA" : "SHA256withECDSA");
       signature.initSign((PrivateKey) store.getKey(alias, password.toCharArray())); signature.update(challenge);
-      byte[] signed = signature.sign(); signature.initVerify(cert); signature.update(challenge);
+      byte[] signed = signature.sign(); signature.initVerify(cert.getPublicKey()); signature.update(challenge);
       if (!signature.verify(signed)) throw new IllegalArgumentException("Private key and certificate mismatch");
       stores.put(alias, store); passwords.put(alias, password); certificates.put(alias, cert);
     }
@@ -57,18 +61,26 @@ public final class RuntimeKeys implements ServiceKeys {
     var peerCertificates = CertificateFactory.getInstance("X.509").generateCertificates(input);
     if (peerCertificates.size() != 1) throw new IllegalArgumentException("Exactly one pinned peer certificate required");
     var peerCertificate = (X509Certificate) peerCertificates.iterator().next();
-    validateCertificate(peerCertificate); certificates.put(peer, peerCertificate);
+    validateCertificate(peerCertificate, peer); certificates.put(peer, peerCertificate);
     if (role.equals("sp")) {
       var parsed = CertificateFactory.getInstance("X.509").generateCertificates(
           new ByteArrayInputStream(readPrivate("idp-encryption.crt", 65_536)));
       if (parsed.size() != 1) throw new IllegalArgumentException("One pinned issuer encryption certificate required");
       var encryption = (X509Certificate) parsed.iterator().next();
-      validateCertificate(encryption); certificates.put("encryption", encryption);
+      validateCertificate(encryption, "encryption"); certificates.put("encryption", encryption);
+    }
+    if (FederationCrypto.ecOnly() && role.equals("idp")) {
+      var parsed = CertificateFactory.getInstance("X.509").generateCertificates(new ByteArrayInputStream(readPrivate("sp-encryption.crt",65536)));
+      if (parsed.size()!=1) throw new IllegalArgumentException("One pinned recipient encryption certificate required");
+      var enc = (X509Certificate)parsed.iterator().next();
+      validateCertificate(enc, "sp-encryption"); certificates.put("sp-encryption",enc);
     }
     var distinct = new HashSet<String>();
     for (String alias : List.of("tls", "idp", "sp", "encryption"))
       distinct.add(Base64.getEncoder().encodeToString(certificate(alias).getPublicKey().getEncoded()));
-    if (distinct.size() != 4) throw new IllegalArgumentException("Distinct TLS, issuer signing/encryption and recipient keys required");
+    if (FederationCrypto.ecOnly() && !distinct.add(Base64.getEncoder().encodeToString(certificate("sp-encryption").getPublicKey().getEncoded())))
+      throw new IllegalArgumentException("Separate recipient encryption key required");
+    if (distinct.size() != (FederationCrypto.ecOnly() ? 5 : 4)) throw new IllegalArgumentException("Distinct TLS, issuer signing/encryption and recipient keys required");
     if (Arrays.equals(certificate(role).getPublicKey().getEncoded(), peerCertificate.getPublicKey().getEncoded()))
       throw new IllegalArgumentException("Distinct issuer and recipient keys required");
     if (Arrays.equals(certificate("tls").getPublicKey().getEncoded(), certificate(role).getPublicKey().getEncoded())
@@ -98,11 +110,11 @@ public final class RuntimeKeys implements ServiceKeys {
     }
   }
 
-  private static void validateCertificate(X509Certificate certificate) throws Exception {
+  private static void validateCertificate(X509Certificate certificate, String role) throws Exception {
     certificate.checkValidity();
-    if (certificate.getSubjectX500Principal().getName().contains("SYNTHETIC-LAB-")
-        || !(certificate.getPublicKey() instanceof RSAPublicKey rsa) || rsa.getModulus().bitLength() < 3072)
-      throw new IllegalArgumentException("Runtime requires non-lab RSA certificates of at least 3072 bits");
+    if (certificate.getSubjectX500Principal().getName().contains("SYNTHETIC-LAB-"))
+      throw new IllegalArgumentException("Synthetic credential in runtime");
+    FederationCrypto.checkRole(certificate, role);
   }
 
   private void requirePrivate(String alias) {

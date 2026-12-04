@@ -30,6 +30,7 @@ sys.path.insert(0, str(ROOT/'verification'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from contract import VENDORS, IDENTITIES
 import check
+import transport_check
 
 
 class CommandFailure(RuntimeError):
@@ -54,7 +55,9 @@ def command(args, **options):
 
 def certificate(root, name, names):
     cert, key = root/(name+'.pem'), root/(name+'.key')
-    command(['openssl','req','-x509','-newkey','rsa:3072','-nodes','-days','1','-subj','/CN=SYNTHETIC-'+name,
+    algorithm = (['-newkey','ec','-pkeyopt','ec_paramgen_curve:prime256v1']
+                 if os.environ.get('TJIPP_FEDERATION_MODE') == 'ec-only' else ['-newkey','rsa:3072'])
+    command(['openssl','req','-x509',*algorithm,'-nodes','-days','1','-subj','/CN=SYNTHETIC-'+name,
              '-addext','subjectAltName='+names,'-keyout',str(key),'-out',str(cert)])
     key.chmod(0o600)
     return cert, key
@@ -164,6 +167,8 @@ class Runtime:
         public=self.directory('public',0,0,0o755)
         self.pki=self.directory('fixture-pki',0,0,0o700)
         self.fixture=RuntimeFixture(self.pki,api_host='api.example.test')
+        if self.fixture.issuer_pins:
+            self.environment['TJIPP_OIDC_TLS_PINS'] = self.fixture.issuer_pins
         for source,target,uid in [(self.fixture.idp,'federation-idp',10002),(self.fixture.sp,'federation-sp',10003)]:
             shutil.copytree(source,self.root/target)
             os.chown(self.root/target,uid,20001);(self.root/target).chmod(0o700)
@@ -311,7 +316,7 @@ class Runtime:
             '\ndefault_md=sha256\ndefault_crl_days=1\n')
         crl=command(['openssl','ca','-gencrl','-config',str(ca_config)])
         self.file('services/verifier/csca.crl',crl,10001,20010)
-        check.check_directory(self.root)
+        check.check_directory(self.root, self.environment.get('TJIPP_FEDERATION_MODE', 'compatible'))
         self.start_ingress()
         self.phase('start_canonical_ten_service_profile')
         self.dc('up','-d','--wait','--wait-timeout','180')
@@ -478,6 +483,24 @@ class Runtime:
                            'imds_ipv4':'blocked' if uid else 'trusted_rotator','imds_ipv6':'blocked' if uid else 'trusted_rotator'})
         return report
 
+    def hybrid_connections(self):
+        # Use the image's hybrid-capable client with only the synthetic public trust file.
+        probe = ['docker','run','--rm','--interactive','--pull','never','--network','host',
+                 '--read-only','--cap-drop','ALL','--security-opt','no-new-privileges',
+                 '--user','65534:65534','--pids-limit','32','--memory','128m',
+                 '--entrypoint','openssl',self.image]
+        result = {}
+        for name,(port,relative_leaf) in transport_check.SERVICE_PEERS.items():
+            trust = (self.root / relative_leaf).read_bytes()
+            expected = transport_check.certificates(trust)[0]
+            def client(*args):
+                return command([*probe,*args],input=trust,timeout=20).encode()
+            presented = transport_check.handshake(name,port,Path('/dev/stdin'),True,client=client)
+            if ssl.PEM_cert_to_DER_cert(presented[0].decode()) != ssl.PEM_cert_to_DER_cert(expected.decode()):
+                raise ValueError(name + ': unexpected synthetic TLS certificate')
+            result[name] = transport_check.HYBRID_GROUP
+        return result
+
     def run(self):
         from test_wallet import crypt
         from test_identity import document
@@ -489,6 +512,7 @@ class Runtime:
             'sourceRevision':command(['git','rev-parse','HEAD'],cwd=ROOT).strip(),
             'applicationImage':self.image,'vendorImages':{k:v['id'] for k,v in VENDORS.items()},'checks':[]})
         report['serviceBoundaries']=self.inspect_boundaries();report['checks'].append('actual_service_uid_gid_mount_capability_and_dual_stack_imds_isolation')
+        report['hybridTLS13Groups']=self.hybrid_connections()
         assert self.aws.imds_v2>0,'rotator did not use IMDSv2'
         assert self.api('/native/start',{},native=True)[0]==503,'new registration unexpectedly open'
         assert self.api('/wallet/challenge',{},native=True,direct=True)[0]==404,'wallet route exposed through enroller'
@@ -503,7 +527,7 @@ class Runtime:
         opened={**closed,'newRegistrationsEnabled':True,'enrollmentPolicyFile':check.ENROLLMENT_PATH}
         policy_path=self.json('services/verifier/enrollment-policy.json',policy,10001,20010)
         self.json('services/verifier/runtime.json',opened,10001,20010)
-        check.check_directory(self.root)
+        check.check_directory(self.root, self.environment.get('TJIPP_FEDERATION_MODE', 'compatible'))
         self.dc('up','-d','--force-recreate','--wait','--wait-timeout','90','verifier')
         assert self.api('/native/start',{},native=True,pairing='')[0]==403,'unpaired admission unexpectedly open'
         status,notice=self.api('/native/notice',{},native=True)
@@ -514,7 +538,7 @@ class Runtime:
         assert self.api('/wallet/challenge',{},native=True,direct=True)[0]==404,'open collection crossed role boundary'
         # Restore closed collection before the unrelated synthetic credential tests.
         self.json('services/verifier/runtime.json',closed,10001,20010)
-        policy_path.unlink();check.check_directory(self.root)
+        policy_path.unlink();check.check_directory(self.root, self.environment.get('TJIPP_FEDERATION_MODE', 'compatible'))
         self.dc('up','-d','--force-recreate','--wait','--wait-timeout','90','verifier')
         assert self.api('/native/start',{},native=True)[0]==503,'collection failed to close again'
         report['checks'].append('explicit_registration_notice_paired_session_and_required_production_attestation')

@@ -230,10 +230,7 @@ def audit(image_id, output):
             policy=json.loads(runtime_policy.POLICY.read_text())
             save(output/'runtime-policy.json',policy)
             source_sha=runtime_policy.source_fingerprint()
-            if source_sha!=policy['sourceSHA256']:
-                raise ValueError('runtime source changed since applicability review')
-            component=component_advisories.collect_runtime(policy,datetime.now(timezone.utc))
-            save(output/'component-advisories.json',component)
+            report['sourceSHA256']=source_sha
             subprocess.run(['c++','-std=c++17','-O2',str(ROOT/'deployment/build/aligned_new.cpp'),
                             '-o',str(work/'aligned-new')],check=True,timeout=60)
             (work/'resolv.conf').write_text('nameserver 127.0.0.1\nsearch '+('a'*210)+'.invalid\n')
@@ -249,9 +246,12 @@ def audit(image_id, output):
                 raise ValueError('image applicability policy differs from reviewed source')
             evidence.update(imageID=image_id,sourceRevision=report['sourceRevision'],
                             sourceSHA256=source_sha,vendorDisputesVerified=False)
-            # Keep exact-image diagnostic observations even when a changed
-            # advisory feed still prevents any applicability decision.
+            # A source change blocks decisions. Keep observations from this image for its review.
             save(output/'runtime-evidence.json',evidence)
+            if source_sha!=policy['sourceSHA256']:
+                raise ValueError('runtime source changed since applicability review')
+            component=component_advisories.collect_runtime(policy,datetime.now(timezone.utc))
+            save(output/'component-advisories.json',component)
             component_advisories.verify_runtime(component,policy)
             evidence['vendorDisputesVerified']=True
             save(output/'runtime-evidence.json',evidence)

@@ -116,6 +116,20 @@ class ComposeTests(unittest.TestCase):
     def setUp(self):self.data=copy.deepcopy(self.original)
     def check(self):check.check_compose(self.data,IMAGE,DIRECTORY)
     def test_actual_rendered_complete_compose(self):self.check()
+    def test_both_federation_roles_share_one_mode_and_passport_policy_is_validated(self):
+        for role in ('idp','sp'):
+            self.data['services'][role]['environment']['TJIPP_FEDERATION_MODE']='ec-only'
+        import base64
+        self.data['services']['sp']['environment']['TJIPP_OIDC_TLS_PINS'] = ','.join(
+            base64.b64encode(bytes([i])*32).decode() for i in (0, 1))
+        verifier=self.data['services']['verifier']['environment']
+        verifier['TJIPP_PASSPORT_POLICY']='ec;key='+'a'*64
+        self.check()
+        self.data['services']['sp']['environment']['TJIPP_FEDERATION_MODE']='compatible'
+        with self.assertRaises(ValueError):self.check()
+        self.data['services']['sp']['environment']['TJIPP_FEDERATION_MODE']='ec-only'
+        verifier['TJIPP_PASSPORT_POLICY']='all'
+        with self.assertRaises(ValueError):self.check()
     def test_wrong_service_uid_root_or_shared_group_rejected(self):
         for role,key,value in [('postgres','user','0:0'),('openbao','user','0:0'),('wallet','user','10001:20010'),
                                ('bridge','group_add',['20003']),('credential-rotator','cap_add',['SYS_ADMIN'])]:

@@ -13,6 +13,7 @@ import sys
 import tempfile
 
 from contract import IDENTITIES, VENDORS
+from transport_check import HYBRID_GROUP, SERVICE_PEERS
 
 _spec = importlib.util.spec_from_file_location('production_image_bundle', Path(__file__).resolve().parents[1] / 'image_bundle.py')
 image_bundle = importlib.util.module_from_spec(_spec)
@@ -100,6 +101,8 @@ def runtime_binding(report, revision, image):
             'canonical runtime checks missing, duplicated or changed')
     require(report.get('vendorImages') == {k: v['id'] for k, v in VENDORS.items()},
             'canonical runtime vendor images differ from the locked contract')
+    require(report.get('hybridTLS13Groups') == {name: HYBRID_GROUP for name in SERVICE_PEERS},
+            'verified hybrid TLS 1.3 group required on every configured internal connection')
     boundaries = report.get('serviceBoundaries', [])
     require(isinstance(boundaries, list) and all(isinstance(b, dict) for b in boundaries)
             and len(boundaries) == len(IDENTITIES)

@@ -12,7 +12,7 @@ from federation import FederationServer
 from native import NativeSessions
 from test_chip_fixture import ChipFixture, capture_ready, fixture_order, pose_matcher
 from server import verify_document
-from test_wallet import crypt
+from test_wallet import signed_wallet_command, crypt
 from wallet import Wallet, SecurityCodeError
 
 def main():
@@ -77,7 +77,7 @@ def run(directory, resources):
                     challenge = wallet.challenge({'credentialId':ident, 'action':op, 'requestId':data.get('requestId')})
                     codes = {k: data[k] for k in ('pin', 'newPin') if k in data}
                     try:
-                        result = wallet.execute({'challengeId':challenge['id'], 'signature':crypt(op='sign', key=key['privateKey'], payload=challenge['signingInput'])} | codes)
+                        result = wallet.execute(signed_wallet_command(challenge, key['privateKey'], **codes))
                     except SecurityCodeError as error:
                         result = {'securityCodeError': error.code, 'attemptsRemaining': error.remaining}
                 print(json.dumps({'result':result}), flush=True)

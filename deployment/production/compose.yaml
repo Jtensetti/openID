@@ -171,6 +171,7 @@ services:
     - python
     - /app/verification/cluster_serve.py
     environment:
+      TJIPP_PASSPORT_POLICY: "${TJIPP_PASSPORT_POLICY:-ec-rsa}"
       AWS_EC2_METADATA_DISABLED: 'true'
       AWS_SHARED_CREDENTIALS_FILE: /dev/null
       AWS_CONFIG_FILE: /dev/null
@@ -388,6 +389,7 @@ services:
     - -jar
     - /app/prototype/target/isolated-eid-lab.jar
     environment:
+      TJIPP_FEDERATION_MODE: "${TJIPP_FEDERATION_MODE:-compatible}"
       AWS_EC2_METADATA_DISABLED: 'true'
       AWS_SHARED_CREDENTIALS_FILE: /dev/null
       AWS_CONFIG_FILE: /dev/null
@@ -458,6 +460,8 @@ services:
     - -jar
     - /app/prototype/target/isolated-eid-lab.jar
     environment:
+      TJIPP_OIDC_TLS_PINS: "${TJIPP_OIDC_TLS_PINS:-}"
+      TJIPP_FEDERATION_MODE: "${TJIPP_FEDERATION_MODE:-compatible}"
       AWS_EC2_METADATA_DISABLED: 'true'
       AWS_SHARED_CREDENTIALS_FILE: /dev/null
       AWS_CONFIG_FILE: /dev/null

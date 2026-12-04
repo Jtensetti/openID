@@ -1,4 +1,20 @@
+FROM scratch AS alpine-updates
+ADD --checksum=sha256:5aa726009dd00e4b0f07cc78b8ed7310c02dd628e2cc093cd8d2af577538b88b https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/busybox-1.37.0-r32.apk /updates/
+ADD --checksum=sha256:d07c503fd58968b3246c37a03084f053e58aaa81e7317a89983e603e93c30b8b https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/busybox-binsh-1.37.0-r32.apk /updates/
+ADD --checksum=sha256:4d83ddbbfb98473a7a203abcef0388a1ded210d9e08d9605cc3efb1f5904c817 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/libcrypto3-3.5.10-r0.apk /updates/
+ADD --checksum=sha256:f854b75592662f5cf4057386deda2af70b88cf24c688ab516c45bb08039534a4 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/libssl3-3.5.10-r0.apk /updates/
+ADD --checksum=sha256:b7d56295eab909875e724992b53ccc242fa792b40d682f303595f958a97b0224 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/libxml2-2.13.9-r5.apk /updates/
+ADD --checksum=sha256:4e3079af6bfb7ff406283fca446100744543defdbae4baa61b1787028e4d7739 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/ssl_client-1.37.0-r32.apk /updates/
+
 FROM postgres:18.7-alpine3.24@sha256:75dcac3dfb1cd01ca3536910bbc84128759362f8b118bf8c55b38a94f68f3b73
+# Verify the signed local packages, retain the upstream world constraints and
+# keep the transaction log out of the reproducible image.
+RUN --network=none --mount=from=alpine-updates,source=/updates,target=/updates,readonly \
+    cp /etc/apk/world /tmp/tjipp-apk-world && \
+    apk --no-network --repositories-file /dev/null verify /updates/*.apk && \
+    apk --no-network --repositories-file /dev/null --logfile=no add /updates/*.apk && \
+    mv /tmp/tjipp-apk-world /etc/apk/world && \
+    apk --no-network --repositories-file /dev/null info --exists busybox=1.37.0-r32 busybox-binsh=1.37.0-r32 libcrypto3=3.5.10-r0 libssl3=3.5.10-r0 libxml2=2.13.9-r5 ssl_client=1.37.0-r32
 # The canonical profile runs postgres/initdb as UID 70 and never uses the
 # upstream root entrypoint or its obsolete Go privilege-switching helper.
 RUN --network=none rm /usr/local/bin/gosu && test ! -e /usr/local/bin/gosu

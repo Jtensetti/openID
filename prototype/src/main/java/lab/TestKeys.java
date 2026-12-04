@@ -17,12 +17,18 @@ public final class TestKeys implements ServiceKeys {
     if (!Files.readString(this.directory.resolve("SYNTHETIC-LAB-ONLY")).equals("Disposable test keys\n")) {
       throw new IllegalArgumentException("Initialize a disposable lab key directory first");
     }
-    for (String alias : new String[]{"tls", "idp", "sp"}) {
+    var aliases = FederationCrypto.ecOnly()
+        ? java.util.List.of("tls", "idp", "sp", "encryption", "sp-encryption") : java.util.List.of("tls", "idp", "sp");
+    var keys = new java.util.HashSet<String>();
+    for (String alias : aliases) {
       var cert = certificate(alias);
       if (!cert.getSubjectX500Principal().getName().contains("CN=SYNTHETIC-LAB-" + alias)) {
         throw new IllegalArgumentException("Only generated lab keys are accepted");
       }
       cert.checkValidity();
+      FederationCrypto.checkRole(cert, alias);
+      if (!keys.add(java.util.Base64.getEncoder().encodeToString(cert.getPublicKey().getEncoded())))
+        throw new IllegalArgumentException("Distinct federation and TLS keys required");
     }
   }
 
@@ -32,11 +38,13 @@ public final class TestKeys implements ServiceKeys {
     try { Files.setPosixFilePermissions(directory, PosixFilePermissions.fromString("rwx------")); }
     catch (UnsupportedOperationException ignored) { /* Windows uses the user's directory ACL. */ }
     String keytool = Path.of(System.getProperty("java.home"), "bin", "keytool").toString();
-    for (String alias : new String[]{"tls", "idp", "sp"}) {
+    for (String alias : FederationCrypto.ecOnly() ? java.util.List.of("tls","idp","sp","sp-encryption","encryption") : java.util.List.of("tls","idp","sp")) {
       var args = new java.util.ArrayList<>(java.util.List.of(keytool, "-genkeypair", "-alias", alias,
-          "-keyalg", "RSA", "-keysize", "3072", "-sigalg", "SHA256withRSA", "-validity", "30",
+          "-validity", "30",
           "-dname", "CN=SYNTHETIC-LAB-" + alias, "-storetype", "PKCS12", "-keystore",
           directory.resolve(alias + ".p12").toString(), "-storepass", PASSWORD, "-keypass", PASSWORD));
+      args.addAll(FederationCrypto.keytool());
+      if (alias.endsWith("encryption")) args.addAll(java.util.List.of("-ext","KU:critical=keyAgreement"));
       if (alias.equals("tls")) args.addAll(java.util.List.of("-ext", "SAN=IP:127.0.0.1,DNS:localhost", "-ext", "EKU=serverAuth"));
       Process process = new ProcessBuilder(args).redirectErrorStream(true).start();
       process.getInputStream().transferTo(java.io.OutputStream.nullOutputStream());
@@ -71,6 +79,7 @@ public final class TestKeys implements ServiceKeys {
   }
   public Path directory() { return directory; }
   @Override public X509Certificate encryptionCertificate() throws Exception {
+    if (FederationCrypto.ecOnly()) return certificate("encryption");
     Path path = directory.resolve("idp-encryption.crt");
     if (!Files.exists(path)) return null;
     try (var input = Files.newInputStream(path)) {

@@ -13,6 +13,7 @@ import threading
 import unittest
 from unittest.mock import patch
 
+from test_passport_revocation import synthetic_evidence
 from identity import VerifiedDocument
 import sqlite_retention
 from sqlite_retention import maintain, policy, read_policy
@@ -200,7 +201,7 @@ class RetentionTests(unittest.TestCase):
         with self.assertRaises(FileNotFoundError): self.wallet.health()
         doc = VerifiedDocument(b'synthetic', {'documentExpires':'2039-01-01',
             'issuingState':'UTO', 'documentNumber':'TEST123', 'birthDateMrz':'900101'},
-            'CHECKED_CRL', NOW+DAY)
+            'CHECKED_CRL', NOW+DAY, synthetic_evidence())
         with self.assertRaises(FileNotFoundError): self.wallet.biometric_attempt(doc)
         self.assertEqual([], self.rows('biometric_failures'))
         self.assertFalse(self.wallet.vault.path.exists())

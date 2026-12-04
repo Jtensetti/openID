@@ -16,8 +16,15 @@ from test_chip_fixture import ChipFixture, signed
 from wallet import Wallet
 
 
+def synthetic_evidence():
+    from identity import current_passport_policy
+    return {'policy': current_passport_policy(), 'signerKey': 'a'*64, 'anchorKey': 'b'*64,
+            'cmsSignature': '1.2.840.10045.4.3.2', 'cmsDigest': '2.16.840.1.101.3.4.2.1',
+            'signerSignature': '1.2.840.10045.4.3.2', 'anchorSignature': '1.2.840.10045.4.3.2'}
+
+
 def verifier_result(**changes):
-    return dict(passiveAuthentication=True, portrait='YQ==', revocation='CHECKED_CRL', revocationValidUntil=1500,
+    return dict(passiveAuthentication=True, passportEvidence=synthetic_evidence(), portrait='YQ==', revocation='CHECKED_CRL', revocationValidUntil=1500,
         identity=dict(givenNames='ALICE',familyName='SYNTHETIC',birthDateMrz='900101',nationality='UTO',
                       issuingState='UTO',documentNumber='TEST00001',documentExpires='2030-10-19')) | changes
 
@@ -55,6 +62,19 @@ class EnrollmentRevocationTests(unittest.TestCase):
         self.wallet.vault.runner=lambda _: {'value':'synthetic-sealed-profile'}
         self.key=base64.b64encode(b'synthetic-public-key').decode()
         self.doc=VerifiedDocument.from_verifier(verifier_result())
+
+    def test_pending_requires_current_policy_and_open_issuance(self):
+        with patch.object(VerifiedDocument,'profile',return_value={'displayName':'SYNTHETIC'}):
+            ident = self.wallet.enroll(self.key,self.doc)['id']
+        with self.wallet.transaction() as db:
+            db.execute('UPDATE passport_issuance SET enabled=0')
+        with self.assertRaises(ValueError):
+            self.wallet.activate(ident, 'test-review')
+        with self.wallet.transaction() as db:
+            db.execute('UPDATE passport_issuance SET enabled=1')
+            db.execute('DELETE FROM passport_evidence WHERE credential=?',(ident,))
+        with self.assertRaises(ValueError):
+            self.wallet.activate(ident, 'test-review')
 
     def test_profile_worker_failures_roll_back_registration(self):
         from dataclasses import replace

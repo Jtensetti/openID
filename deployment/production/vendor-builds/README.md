@@ -12,6 +12,10 @@ PostgreSQL 18.7 behåller den officiella, digestlåsta Alpine-bilden och tar
 bort `gosu`. Den kanoniska profilen kör redan `postgres`/`initdb` direkt som
 70:70 och använder inte leverantörens root-entrypoint.
 
+Byggrecepten verifierar Alpines paketsignaturer och SHA-256 för valda uppdateringar från v3.24/main. PostgreSQL använder BusyBox 1.37.0-r32, OpenSSL 3.5.10-r0 och libxml2 2.13.9-r5. OpenBao uppdaterar BusyBox och OpenSSL innan den befintliga rensningen av byggverktygens beroenden. Paketinstallationen körs utan nätverk och bevarar basens paketval i `/etc/apk/world`. BusyBox och ssl_client är GPL-2.0-only, OpenSSL är Apache-2.0 och libxml2 är MIT. [Alpines paketkälla](https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/)
+
+Den modifierade OpenBao-binären använder även OpenTelemetry Go 1.47.0 för SDK, spårning och tillhörande moduler. Go verifierar modulsummorna och byggsteget samlar Apache-2.0-licenserna. [OpenTelemetry Go](https://github.com/open-telemetry/opentelemetry-go)
+
 OpenBao utgår från revision `9e0a0d3c3504a0a00b45e61355afac5e35c78379`
 (2.7.2). Det är en **modifierad Tjipp-version**, inte en ny upstream-release.
 Go 1.27.4, go-jose/v4 4.1.9, CAP 0.15.0, x/crypto 0.59.0 och x/net 0.62.0

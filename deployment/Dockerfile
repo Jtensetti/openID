@@ -26,9 +26,22 @@ ADD --checksum=sha256:a1db9f7148b06a28606767efaca51fa6f9398c5c0a3810519be69d7000
 ADD --checksum=sha256:1679a1cb93fbe5a6d1fd58d82cbddcc6fcb8c61446ba7cae6eb2a7b19bc585de https://files.pythonhosted.org/packages/0a/42/948bb3d2617795093512613fd96ba380e922992c7908fbc073858147d196/psycopg_binary-3.3.6-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl /wheels/psycopg_binary-3.3.6-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
 ADD --checksum=sha256:9b9cd6a4fcec47a410f7e82d408540e7f77b478509e91b44c1a5457a13e5ff37 https://files.pythonhosted.org/packages/5d/b4/452c6607a0f479465cd8a9b0d9956919fcb150050c1f83f9f11e6b8ee8dc/psycopg_pool-3.3.3-py3-none-any.whl /wheels/psycopg_pool-3.3.3-py3-none-any.whl
 
-FROM python:3.12.16-slim-trixie@sha256:8523d6abeb48ceae0b7240d30c5808fc26cb79c1a635bacdf19cf3baecfbec07 AS build-tools
+# Debian trixie-security plus the versioned liblzma5 update from sid, Linux amd64.
+FROM scratch AS debian-security-updates
+ADD --checksum=sha256:90a74c66778460125de9ad0858edb122567177f60c0a6d7ec37bbb563a392dc4 https://snapshot.debian.org/file/e628c32af67f3394be9bb0c8735e78ce6b9e8c6e /updates/liblzma5.deb
+ADD --checksum=sha256:0637cf06d62cb22ef7b285b2e9b43a2ad6c27efcd6cc477e4b17115ded573031 https://snapshot.debian.org/file/fa5bd984000b45d427c04253b3c028aed24fb1dd /updates/libssl3t64.deb
+ADD --checksum=sha256:23a6f8a774d5dceda5f759b4ecdcdd652dfbefbf8271912e6a7ab0ee3250dc75 https://snapshot.debian.org/file/438e6410ee403c5787b8d4f737a4e8bbe607f287 /updates/libzstd1.deb
+ADD --checksum=sha256:5573474d7bdfab60b27abdb6cbd5c5d4bf898e86d17fd8956eed6a4ebf1a4246 https://snapshot.debian.org/file/0f1ee1102d234e10e51a47312328f83214f66c7b /updates/login.defs.deb
+ADD --checksum=sha256:e525d011b6f9911b831260b9204e421c0fc1c3bf007b0070d4928ee7f7f4b890 https://snapshot.debian.org/file/5f2e3e4a4e480b055d4d1401b512ddf2d43a4666 /updates/openssl.deb
+ADD --checksum=sha256:15c713d20c7a6793d71cd1fc701410d4dd263ca4dd993361387dce1d48bb0bda https://snapshot.debian.org/file/d96d967966ba0cffff5ddb36182e8c4c8ccbc140 /updates/openssl-provider-legacy.deb
+ADD --checksum=sha256:e7f364ab275542ba9cfdf0c6bec9276fbac3ef6fe27d3a65674bd29ba3d32096 https://snapshot.debian.org/file/e1709d2092267bca31d0b71949ffef734aeacfdf /updates/passwd.deb
+
+FROM python:3.12.16-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS build-tools
 
 FROM build-tools AS python-base
+RUN --network=none --mount=type=bind,from=debian-security-updates,source=/updates,target=/tmp/debian-security \
+    DEBIAN_FRONTEND=noninteractive dpkg --install /tmp/debian-security/*.deb \
+    && audit=$(dpkg --audit) && test -z "$audit"
 ENV LOCALDOMAIN="" LANG=C.UTF-8 LC_ALL=C.UTF-8 LANGUAGE=""
 COPY deployment/build/python-runtime.lock.json /usr/share/doc/openid-python/build-lock.json
 ADD --checksum=sha256:fd7f4dfa8190e014013b9f08f3e973f4e4c26ffd179a204895533a7254813a70 https://files.pythonhosted.org/packages/3f/06/3e4420302363fbb71be3c7f35ce042f54bfca330e3e66b3a2e3c4cca579f/pip-26.2.2-py3-none-any.whl /tmp/pip-26.2.2-py3-none-any.whl
@@ -36,8 +49,12 @@ COPY deployment/build/install_build_pip.py /tmp/install_build_pip.py
 RUN --network=none ["python", "/tmp/install_build_pip.py"]
 
 FROM build-tools AS maven-tool
-RUN python -c "import urllib.request,hashlib,zipfile,io; data=urllib.request.urlopen('https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.11/apache-maven-3.9.11-bin.zip').read(); assert hashlib.sha256(data).hexdigest()=='0d7125e8c91097b36edb990ea5934e6c68b4440eef4ea96510a0f6815e7eeadb'; zipfile.ZipFile(io.BytesIO(data)).extractall('/opt')"
-RUN chmod +x /opt/apache-maven-3.9.11/bin/mvn
+ADD --checksum=sha256:0d7125e8c91097b36edb990ea5934e6c68b4440eef4ea96510a0f6815e7eeadb https://archive.apache.org/dist/maven/maven-3/3.9.11/binaries/apache-maven-3.9.11-bin.zip /tmp/maven.zip
+RUN --network=none python -m zipfile -e /tmp/maven.zip /opt \
+    && chmod +x /opt/apache-maven-3.9.11/bin/mvn \
+    && rm /tmp/maven.zip
+
+FROM scratch AS maven-seed
 
 # The official versioned container tags are not yet available. Use the exact
 # upstream Linux x64 distribution, checked by BuildKit before extraction.
@@ -52,7 +69,12 @@ WORKDIR /build/prototype
 COPY prototype/pom.xml prototype/mvnw ./
 COPY prototype/.mvn .mvn
 COPY prototype/src/main src/main
-RUN /opt/maven/bin/mvn -B -ntp -Dmaven.test.skip=true package dependency:list -DoutputAbsoluteArtifactFilename=true -DoutputFile=target/dependencies.txt
+RUN --mount=type=bind,from=maven-seed,target=/opt/maven-seed \
+    if [ -d /opt/maven-seed/repository ]; then \
+        mkdir -p /root/.m2 && cp -a /opt/maven-seed/repository /root/.m2/ && set -- --offline; \
+    else set --; fi \
+    && /opt/maven/bin/mvn "$@" -B -ntp -Dmaven.test.skip=true package dependency:list \
+        -DoutputAbsoluteArtifactFilename=true -DoutputFile=target/dependencies.txt
 
 FROM maven-tool AS java-verified
 COPY --from=java-build /root/.m2 /root/.m2
@@ -67,9 +89,9 @@ COPY verification/package.json verification/package-lock.json ./
 RUN npm ci --ignore-scripts --omit=dev
 
 FROM build-tools AS java-runtime
-ADD --checksum=sha256:a535a1df9c6284d9618872984e026ae0352d1f7e9e0605425c0e6114f47351dd https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13%2B9/OpenJDK21U-jre_x64_linux_hotspot_21.0.13_9.tar.gz /tmp/jre.tar.gz
-RUN test "$(dpkg --print-architecture)" = amd64 && mkdir -p /opt/java/openjdk      && tar --extract --gzip --file /tmp/jre.tar.gz --directory /opt/java/openjdk --strip-components=1 --no-same-owner      && rm /tmp/jre.tar.gz      && grep -Fx 'JAVA_RUNTIME_VERSION="21.0.13+9-LTS"' /opt/java/openjdk/release      && /opt/java/openjdk/bin/java -version
-ADD --checksum=sha256:5431b6d3ad286a41d9e20b9b0d37355f430046e333b4954c0814a8c3014bd4f4 https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13%2B9/OpenJDK21U-sbom_x64_linux_hotspot_21.0.13_9.json /opt/java/openjdk/upstream-sbom.cdx.json
+ADD --checksum=sha256:2edef9e4f81ec5ee426d023336d4cfbd7b4644e99884e7a73a6a867b70b17acf https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jre_x64_linux_hotspot_25.0.5.1_2.tar.gz /tmp/jre.tar.gz
+RUN test "$(dpkg --print-architecture)" = amd64 && mkdir -p /opt/java/openjdk      && tar --extract --gzip --file /tmp/jre.tar.gz --directory /opt/java/openjdk --strip-components=1 --no-same-owner      && rm /tmp/jre.tar.gz      && grep -Fx 'JAVA_RUNTIME_VERSION="25.0.5.1+2-LTS"' /opt/java/openjdk/release      && /opt/java/openjdk/bin/java -version
+ADD --checksum=sha256:87b451393bad46c2cd3e96eeb883de5c13b188bec0317600a6bde6a4ec0e961c https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-sbom_x64_linux_hotspot_25.0.5.1_2.json /opt/java/openjdk/upstream-sbom.cdx.json
 RUN chmod 644 /opt/java/openjdk/upstream-sbom.cdx.json
 FROM python-base AS pilot
 LABEL org.opencontainers.image.source="https://github.com/Jtensetti/openID"
@@ -99,7 +121,7 @@ COPY THIRD_PARTY.md /app/licenses/components.md
 RUN ["python", "download_models.py"]
 COPY deployment/aws/licenses /app/licenses/aws
 COPY deployment/aws/THIRD_PARTY.md deployment/aws/sbom.cdx.json /app/licenses/aws/
-COPY verification/crypto_runtime.py verification/serve.py verification/runtime.py verification/biometric_worker.py verification/native.py verification/chip.py verification/server.py verification/wallet.py verification/wallet_cli.py verification/registry_binding.py verification/identity.py verification/recovery.py verification/relying_party.py ./
+COPY verification/crypto_runtime.py verification/serve.py verification/runtime.py verification/biometric_worker.py verification/native.py verification/chip.py verification/server.py verification/wallet.py verification/wallet_cli.py verification/registry_binding.py verification/identity.py verification/passport_policy.py verification/recovery.py verification/relying_party.py ./
 COPY verification/postgres.py verification/postgres_continuity.py verification/transit.py verification/cluster_serve.py verification/cluster_bridge.py verification/cluster_operator.py verification/cluster_recovery.py verification/postgres_subject_access.py verification/maintenance.py verification/monitor.py ./
 COPY deployment/cluster/schema.sql /app/deployment/cluster/schema.sql
 COPY deployment/cluster/probe.py ./cluster_probe.py

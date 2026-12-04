@@ -51,18 +51,24 @@ class PostgresContinuity:
     def assert_allowed(self, credential):
         self.authority.assert_allowed(credential)
 
-    def revoke(self, credential, *, intent=None):
+    def revoke(self, credential, *, intent=None, successor=None):
         identifier(credential)
-        # This survives any following DB rollback, timeout or ambiguous commit.
-        self.authority.revoke(credential)
-        with self.pool.connection() as db, db.transaction():
-            db.execute('SELECT openid.confirm_external_revocation(%s,%s)',
-                       (credential, self.reference))
-        if intent is not None:
-            # An expired/changed intent must not roll back the global receipt.
+        if intent is None:
+            # A holder's revocation must still reach the independent authority when PostgreSQL is down.
+            self.authority.revoke(credential)
             with self.pool.connection() as db, db.transaction():
-                db.execute('SELECT openid.confirm_intent_revocation(%s,%s,%s)',
-                           (intent, credential, self.reference))
+                db.execute('SELECT openid.confirm_external_revocation(%s,%s)', (credential, self.reference))
+            return
+        with self.pool.connection() as db, db.transaction():
+            # Serialize the external replacement step with the administrative hold, while
+            # leaving the intent free to expire and direct holder revocation independent.
+            identifier(successor)
+            db.execute('SELECT openid.require_passport_policy_v10(%s)', (successor,))
+            self.authority.revoke(credential)
+            db.execute('SELECT openid.confirm_external_revocation(%s,%s)', (credential, self.reference))
+        # An expired/changed intent must not roll back the committed global receipt.
+        with self.pool.connection() as db, db.transaction():
+            db.execute('SELECT openid.confirm_intent_revocation(%s,%s,%s)', (intent, credential, self.reference))
 
     def advance(self, intent):
         identifier(intent)
@@ -73,7 +79,7 @@ class PostgresContinuity:
             return {'completed': True, 'changed': False}
         for credential in snapshot['previous']:
             if credential not in snapshot['confirmed']:
-                self.revoke(credential, intent=intent)
+                self.revoke(credential, intent=intent, successor=snapshot['credential'])
                 return {'completed': False, 'changed': False}
         self.authority.assert_allowed(snapshot['credential'])
         with self.pool.connection() as db, db.transaction():

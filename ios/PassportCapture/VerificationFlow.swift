@@ -46,6 +46,10 @@ import LocalAuthentication
         loadingNotice = true; notice = nil; noticeText = nil; termsAccepted = false; biometricsAccepted = false
         defer { if noticeGeneration == epoch { loadingNotice = false } }
         do {
+            #if DEBUG && targetEnvironment(simulator)
+            // The recovery preview represents an unavailable wallet service, including its notice endpoint.
+            if ProcessInfo.processInfo.arguments.contains("--recovery-preview") { throw WalletError.unavailable }
+            #endif
             let value = try await WalletAPI(configuration: configuration).post("/native/notice", body: [:], as: EnrollmentNotice.self)
             try Task.checkCancellation()
             let text = try value.text(at: Date())

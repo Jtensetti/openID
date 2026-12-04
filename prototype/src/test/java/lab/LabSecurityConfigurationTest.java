@@ -42,6 +42,6 @@ class LabSecurityConfigurationTest {
     assertFalse(engine.validate(signature, content, SignatureConstants.ALGO_ID_SIGNATURE_ECDSA_SHA1, criteria, null));
     parameters.setIncludedAlgorithms(new LabSecurityConfiguration()
         .createDefaultSignatureValidationConfiguration().getIncludedAlgorithms());
-    assertFalse(engine.validate(signature, content, algorithm, criteria, null));
+    assertTrue(engine.validate(signature, content, algorithm, criteria, null));
   }
 }
