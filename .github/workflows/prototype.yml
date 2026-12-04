@@ -1,6 +1,10 @@
 name: Server and authentication tests
 on:
   workflow_call:
+    inputs:
+      export-maven-inputs:
+        type: boolean
+        default: false
   workflow_dispatch:
 permissions:
   contents: read
@@ -32,11 +36,25 @@ jobs:
           printf 'JAVA_HOME=%s\n' "$RUNNER_TEMP/jdk-21.0.13+9" >> "$GITHUB_ENV"
           printf '%s\n' "$RUNNER_TEMP/jdk-21.0.13+9/bin" >> "$GITHUB_PATH"
       - name: Compile and test HTTPS, SAML and lifecycle
-        run: ./mvnw -B -ntp clean verify dependency:list -DoutputAbsoluteArtifactFilename=true -DoutputFile=target/dependencies.txt -Dsignature.fixtureDirectory=target/signature-fixtures
+        run: ./mvnw -B -ntp -Dmaven.repo.local="$RUNNER_TEMP/verified-maven" clean verify dependency:list -DoutputAbsoluteArtifactFilename=true -DoutputFile=target/dependencies.txt -Dsignature.fixtureDirectory=target/signature-fixtures
       - name: Verify document signature using the independent OpenSSL implementation
         run: python3 scripts/verify-signature.py target/signature-fixtures/synthetic-signature.zip --report target/signature-fixtures/openssl-results.json
       - name: Verify resolved versions and SHA-256 checksums
         run: python3 scripts/dependencies.py
+      - name: Share verified Maven inputs with the pilot build on the same revision
+        if: inputs.export-maven-inputs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: verified-maven-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/verified-maven/**/*.jar
+            ${{ runner.temp }}/verified-maven/**/*.pom
+            ${{ runner.temp }}/verified-maven/**/maven-metadata*.xml
+            ${{ runner.temp }}/verified-maven/**/_remote.repositories
+          retention-days: 1
+          compression-level: 0
+          overwrite: true
+          if-no-files-found: error
       - name: Verify disposable SAML certificates and metadata preflight
         run: |
           bash -n ../deployment/federation/generate-sandbox-certs.sh
