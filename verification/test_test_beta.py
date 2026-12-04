@@ -225,7 +225,7 @@ class TestBetaTests(unittest.TestCase):
         matcher = pose_matcher(Mock()); matcher.compare.return_value = .95
         pad = Mock(); pad.score.return_value = .95
         native = NativeSessions(attest, lambda _:self.document, matcher, pad, wallet=self.wallet,
-            chip_factory=ChipFixture, pose_order=fixture_order)
+            chip_factory=ChipFixture, pose_order=fixture_order, wall_clock=lambda:self.time)
         self.addCleanup(native.close)
         def request():
             start = native.start(); registered = native.register({'id':start['id'], 'keyId':'key', 'attestation':'test'})

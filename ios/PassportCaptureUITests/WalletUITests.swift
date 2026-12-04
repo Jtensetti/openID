@@ -50,12 +50,14 @@ final class WalletUITests: XCTestCase {
             let status = app.staticTexts["appearance.icon-status"]
             let expected = "Appikonen följer " + (color == "hav" ? "Hav" : "Sol") + "."
             // iOS may present its confirmation after the color tap has returned.
-            // Interact until XCTest routes that system alert to the monitor.
+            // Tap a static heading to route interruptions without selecting another colour.
+            let colorHeading = app.staticTexts["Färg"]
             for _ in 0..<15 {
                 if status.label == expected { break }
-                app.tap()
+                colorHeading.tap()
             }
             XCTAssertEqual(status.label, expected)
+            XCTAssertEqual(choice.value as? String, "Vald")
         }
         XCUIDevice.shared.press(.home)
         let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())

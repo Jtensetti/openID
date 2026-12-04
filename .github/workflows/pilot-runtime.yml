@@ -1,6 +1,10 @@
 name: Private pilot runtime
 on:
   workflow_call:
+    inputs:
+      use-verified-maven-inputs:
+        type: boolean
+        default: false
   workflow_dispatch:
 permissions:
   contents: read
@@ -41,8 +45,24 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/image-source"
           git archive HEAD | tar -x -C "$RUNNER_TEMP/image-source"
+      - name: Read verified Maven inputs from this workflow run
+        if: inputs.use-verified-maven-inputs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: verified-maven-${{ github.sha }}
+          path: ${{ runner.temp }}/maven-seed/repository
+          digest-mismatch: error
       - name: Build pinned private pilot image
-        run: docker build --platform linux/amd64 --tag openid-pilot:ci --file "$RUNNER_TEMP/image-source/deployment/Dockerfile" "$RUNNER_TEMP/image-source"
+        env:
+          USE_VERIFIED_MAVEN: ${{ inputs.use-verified-maven-inputs }}
+        run: |
+          options=()
+          if [[ "$USE_VERIFIED_MAVEN" == true ]]; then
+            test -d "$RUNNER_TEMP/maven-seed/repository/org/apache/maven"
+            options+=(--build-context "maven-seed=$RUNNER_TEMP/maven-seed")
+          fi
+          docker build "${options[@]}" --platform linux/amd64 --tag openid-pilot:ci \
+            --file "$RUNNER_TEMP/image-source/deployment/Dockerfile" "$RUNNER_TEMP/image-source"
       - name: Start the packaged bridge with empty synthetic storage
         run: |
           docker run --rm --network none --read-only --cap-drop ALL \
