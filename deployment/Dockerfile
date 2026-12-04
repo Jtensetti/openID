@@ -26,8 +26,9 @@ ADD --checksum=sha256:a1db9f7148b06a28606767efaca51fa6f9398c5c0a3810519be69d7000
 ADD --checksum=sha256:1679a1cb93fbe5a6d1fd58d82cbddcc6fcb8c61446ba7cae6eb2a7b19bc585de https://files.pythonhosted.org/packages/0a/42/948bb3d2617795093512613fd96ba380e922992c7908fbc073858147d196/psycopg_binary-3.3.6-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl /wheels/psycopg_binary-3.3.6-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
 ADD --checksum=sha256:9b9cd6a4fcec47a410f7e82d408540e7f77b478509e91b44c1a5457a13e5ff37 https://files.pythonhosted.org/packages/5d/b4/452c6607a0f479465cd8a9b0d9956919fcb150050c1f83f9f11e6b8ee8dc/psycopg_pool-3.3.3-py3-none-any.whl /wheels/psycopg_pool-3.3.3-py3-none-any.whl
 
-# Debian trixie-security, Linux amd64. SHA-256 checked against the signed Debian archive.
+# Debian trixie-security plus the versioned liblzma5 update from sid, Linux amd64.
 FROM scratch AS debian-security-updates
+ADD --checksum=sha256:90a74c66778460125de9ad0858edb122567177f60c0a6d7ec37bbb563a392dc4 https://snapshot.debian.org/file/e628c32af67f3394be9bb0c8735e78ce6b9e8c6e /updates/liblzma5.deb
 ADD --checksum=sha256:0637cf06d62cb22ef7b285b2e9b43a2ad6c27efcd6cc477e4b17115ded573031 https://snapshot.debian.org/file/fa5bd984000b45d427c04253b3c028aed24fb1dd /updates/libssl3t64.deb
 ADD --checksum=sha256:23a6f8a774d5dceda5f759b4ecdcdd652dfbefbf8271912e6a7ab0ee3250dc75 https://snapshot.debian.org/file/438e6410ee403c5787b8d4f737a4e8bbe607f287 /updates/libzstd1.deb
 ADD --checksum=sha256:5573474d7bdfab60b27abdb6cbd5c5d4bf898e86d17fd8956eed6a4ebf1a4246 https://snapshot.debian.org/file/0f1ee1102d234e10e51a47312328f83214f66c7b /updates/login.defs.deb

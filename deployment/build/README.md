@@ -22,13 +22,14 @@ beroenden; verifierar- och protokollproven körs utan externt nät.
 
 Både verifieraren och registret använder samma officiella Pythonbas för Linux/amd64. Index och plattformsmanifest är låsta i [python-runtime.lock.json](python-runtime.lock.json). Basen ger glibc 2.41-12+deb13u5, APT 3.0.4 och zlib 1:1.3.dfsg+really1.3.1-1+deb13u1.
 
-Båda Dockerfilerna hämtar följande Debianpaket från innehållsadresserade ögonblicksbilder. Vid uppdatering ska SHA-256 verifieras mot Packages-indexet och dess signerade InRelease för Debian trixie-security. BuildKit kontrollerar sedan varje fil före installation. Paketen installeras utan nätverk före ordinarie härdning, licensinventering och skanning.
+Båda Dockerfilerna hämtar följande Debianpaket från innehållsadresserade ögonblicksbilder. Vid uppdatering ska SHA-256 verifieras mot Packages-indexet och dess signerade InRelease. OpenSSL, libzstd och shadow kommer från trixie-security. Det enskilda paketet liblzma5 kommer från Debian sid och kräver libc6 2.38 eller senare. Apt får ingen ny paketkälla. BuildKit kontrollerar sedan varje fil före installation. Paketen installeras utan nätverk före ordinarie härdning, licensinventering och skanning.
 
 | Källpaket | Version | Installerade binärpaket och motsvarande källa |
 | --- | --- | --- |
 | openssl | 3.5.10-1~deb13u1 | openssl, libssl3t64 och openssl-provider-legacy. [Debians källutgåva](https://snapshot.debian.org/package/openssl/3.5.10-1~deb13u1/) |
 | libzstd | 1.5.7+dfsg-1+deb13u1 | libzstd1. [Debians källutgåva](https://snapshot.debian.org/package/libzstd/1.5.7%2Bdfsg-1%2Bdeb13u1/) |
 | shadow | 1:4.17.4-2+deb13u1 | passwd och login.defs. [Debians källutgåva](https://snapshot.debian.org/package/shadow/1%3A4.17.4-2%2Bdeb13u1/) |
+| xz-utils | 5.8.5-1 | liblzma5. Byggprovet kontrollerar bibliotekets faktiska version samt komprimering och dekomprimering genom Python. [Debians källutgåva](https://snapshot.debian.org/package/xz-utils/5.8.5-1/) och [XZ-projektets säkerhetsmeddelanden](https://tukaani.org/xz/#security) |
 
 ## Bygg och hämta
 

@@ -181,7 +181,7 @@ Indexdigest, amd64-manifest och receptrevision finns i
 anger [receptrevision 3d7e95597e56a415d9e4abc0f15877e005d2cb2e](https://github.com/docker-library/python/blob/3d7e95597e56a415d9e4abc0f15877e005d2cb2e/3.12/slim-trixie/Dockerfile).
 Receptets [MIT-licens](deployment/build/licenses/docker-library-python-LICENSE.txt)
 bevaras; Debianpaketen har egna licenser under `/usr/share/doc/`.
-Komponenterna omfattar glibc 2.41, OpenSSL 3.5.10, SQLite 3.46.1 och Python
+Komponenterna omfattar glibc 2.41, OpenSSL 3.5.10, liblzma 5.8.5, SQLite 3.46.1 och Python
 3.12.16 med inbäddad Expat 2.9.0. Versionsrevisioner finns i faktisk dpkg-inventering.
 De separata säkerhetsuppdateringarna och motsvarande Debian-källutgåvor finns i
 [bygginstruktionen](deployment/build/README.md#debianpaket-i-applikationsavbildningarna).

@@ -12,6 +12,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import lzma
 import mmap
 import os
 from pathlib import Path
@@ -400,6 +401,16 @@ def collect():
     sts=check_sts_transport();aws['sts']=sts['protocol']
     guards=check_network_transport()+check_sqlite_snapshot_boundary()+check_crypto_routes(Path('/app/verification'))
     guards.extend(sts['checks'])
+    liblzma = ctypes.CDLL('liblzma.so.5')
+    liblzma.lzma_version_string.restype = ctypes.c_char_p
+    if liblzma.lzma_version_string() != b'5.8.5':
+        raise ValueError('unexpected liblzma runtime version')
+    sample = b'Tjipp synthetic archive\n' * 64
+    compressed = lzma.compress(sample, format=lzma.FORMAT_XZ,
+                               filters=[{'id': lzma.FILTER_X86}, {'id': lzma.FILTER_LZMA2}])
+    if lzma.decompress(compressed, format=lzma.FORMAT_XZ) != sample:
+        raise ValueError('ordinary liblzma round trip failed')
+    guards.append('liblzma_5_8_5_available')
     check_gconv()
     guards.append('retired_gconv_routes_absent')
     try:
