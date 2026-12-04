@@ -200,7 +200,10 @@ CNA-poster från CVE-programmet. Detta är kompletterande upstreambevakning,
 inte ett påstående att Wolfi-paket finns i imagen. Nya/ändrade poster kräver
 ny bedömning. Granskade upstreamfynd behåller sina körningskontroller även
 när Wolfi backportar en fix; det ändrar inte vår installerade runtime.
-Python är 3.12.16, med inbäddad Expat 2.9.0. De öppna
+Python är 3.12.16, med inbäddad Expat 2.9.0. Provet läser den laddade
+modulens teckenbredder från pyexpat och kräver en byte för både XML_Char
+och XML_LChar. Det verifierar också ett vanligt UTF-8-dokument med svenska
+tecken. De öppna
 Expat-fynden bedöms mot JSON-gränserna, de låsta AWS-klienterna och Python-API:t;
 Java-SAML använder en annan parser. Det är inget generellt friskintyg för Expat.
 
@@ -262,6 +265,8 @@ okända eller kvarvarande GCC-/glibc-/OpenSSL-fynd blockerar fortfarande.
 
 Skanner och upstream-SBOM verifieras mot [trivy.lock.json](trivy.lock.json).
 Databasen och komponentfeedens index/arkiv får vara högst 24 timmar gamla.
+Om index och arkiv avser olika publiceringar hämtas båda en gång till med
+samma cacheparameter. En kvarstående avvikelse stoppar kontrollen.
 Ofullständighet och verktygsfel stoppar exporten. `pilot-image-inventory` och
 `cluster-os-inventory` behåller rådata, inventering, källor, prov och beslut
 i 90 dagar även vid fel. Kopierad Node/Temurin, inbäddade hjulbibliotek,

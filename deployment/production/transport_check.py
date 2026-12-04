@@ -34,7 +34,20 @@ def ec_spki(pem):
     return hashlib.sha256(openssl('pkey','-pubin','-outform','DER',data=public)).hexdigest()
 
 
-def check(root, nginx, live):
+def handshake(name, port, ca, require_hybrid=False):
+    setup = ['-starttls','postgres'] if name == 'postgres' else []
+    protocol = ['-tls1_3','-groups','X25519MLKEM768','-no_ticket'] if require_hybrid else []
+    peer = openssl('s_client',*setup,*protocol,'-connect',f'127.0.0.1:{port}','-servername','localhost',
+                   '-verify_return_error','-verify_hostname','localhost','-CAfile',str(ca),
+                   '-no-CApath','-no-CAstore','-showcerts')
+    if require_hybrid and not re.search(rb'^Negotiated TLS1\.3 group: X25519MLKEM768\r?$',peer,re.M):
+        raise ValueError('verified TLS 1.3 handshake did not report X25519MLKEM768')
+    return certificates(peer, only_pem=False)
+
+
+def check(root, nginx, live, require_hybrid=False):
+    if require_hybrid and not live:
+        raise ValueError('hybrid negotiation requires a live handshake')
     services = root / 'services'
     upstreams = [
         ('verifier',8767,services/'verifier/server.pem',[nginx/'tjipp-api-tls.crt']),
@@ -62,18 +75,15 @@ def check(root, nginx, live):
                     validation.extend(['-untrusted',str(leaf)])
                 openssl('verify',*validation,str(leaf))
                 if live:
-                    setup = ['-starttls','postgres'] if name == 'postgres' else []
-                    peer = openssl('s_client',*setup,'-connect',f'127.0.0.1:{port}','-servername','localhost',
-                                   '-verify_return_error','-verify_hostname','localhost','-CAfile',str(ca),
-                                   '-no-CApath','-no-CAstore','-showcerts')
-                    presented = certificates(peer, only_pem=False)
+                    presented = handshake(name,port,ca,require_hybrid)
                     if ec_spki(presented[0]) != key:
                         raise ValueError('installed peer differs from staged public key')
                     for cert in presented[1:]:
                         ec_spki(cert)
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             raise ValueError(name + ': ' + str(error)) from None
-        print(name, key, 'verified handshake' if live else 'verified files')
+        mode = 'verified handshake' if live else 'verified files'
+        print(name, key, mode + (' TLSv1.3 X25519MLKEM768' if require_hybrid else ''))
 
 
 if __name__ == '__main__':
@@ -81,8 +91,9 @@ if __name__ == '__main__':
     parser.add_argument('--directory', type=Path, required=True)
     parser.add_argument('--nginx-directory', type=Path, default=Path('/etc/nginx'))
     parser.add_argument('--live', action='store_true', help='also handshake with each installed loopback service')
+    parser.add_argument('--require-hybrid', action='store_true', help='with --live, require TLS 1.3 and X25519MLKEM768 on all six connections')
     options = parser.parse_args()
     try:
-        check(options.directory, options.nginx_directory, options.live)
+        check(options.directory, options.nginx_directory, options.live, options.require_hybrid)
     except ValueError as failure:
         sys.exit(str(failure))

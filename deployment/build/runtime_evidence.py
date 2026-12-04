@@ -375,7 +375,10 @@ def collect():
         else: raise ValueError('unvalidated libc file mode reached')
     import pyexpat
     if pyexpat.EXPAT_VERSION!='expat_2.9.0': raise ValueError('Expat version needs review')
-    parser=pyexpat.ParserCreate();parser.Parse(b'<ok/>',True)
+    widths={key:value for key,value in pyexpat.features if key in ('sizeof(XML_Char)','sizeof(XML_LChar)')}
+    if widths!={'sizeof(XML_Char)':1,'sizeof(XML_LChar)':1}:
+        raise ValueError('embedded Expat character width changed')
+    parser=pyexpat.ParserCreate();parser.Parse('<namn>Åsa</namn>'.encode('utf-8'),True)
     try: parser.Parse(b'<again/>',True)
     except pyexpat.ExpatError: pass
     else: raise ValueError('XML parser reuse became available')
@@ -466,7 +469,8 @@ def collect():
     return {'format':1,'python':platform.python_version(),'architecture':platform.machine(),
         'policySHA256':hashlib.sha256((ROOT/'runtime-policy.json').read_bytes()).hexdigest(),
         'removedPackages':sorted(removal['packages']),'removedPathCount':len(paths),
-        'elfFiles':visited,'nativeProbeVersion':2,'sensitiveImports':imports,'nativeFileSHA256':native_hashes,'awsProtocols':aws,'awsStsTransport':sts,'strictDecoderCalls':decoder_count,
+        'elfFiles':visited,'nativeProbeVersion':2,'sensitiveImports':imports,'nativeFileSHA256':native_hashes,
+        'expatCharacterWidths':widths,'awsProtocols':aws,'awsStsTransport':sts,'strictDecoderCalls':decoder_count,
         'alignedNewProbe':subprocess.run(['/checks/aligned-new'],timeout=10).returncode==0,
         'checks':['removed_payload','mail_modules_absent','gconv_absent','no_setid_or_filecaps',
             'strict_base64','temporary_directory_safe','resolver_search_disabled','fopen_mode_validated',
