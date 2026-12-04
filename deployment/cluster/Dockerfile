@@ -28,7 +28,7 @@ FROM python:3.12.16-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453
 FROM build-tools AS python-base
 RUN --network=none --mount=type=bind,from=debian-security-updates,source=/updates,target=/tmp/debian-security \
     DEBIAN_FRONTEND=noninteractive dpkg --install /tmp/debian-security/*.deb \
-    && test -z "$(dpkg --audit)"
+    && audit=$(dpkg --audit) && test -z "$audit"
 ENV LOCALDOMAIN="" LANG=C.UTF-8 LC_ALL=C.UTF-8 LANGUAGE=""
 COPY deployment/build/python-runtime.lock.json /usr/share/doc/openid-python/build-lock.json
 ADD --checksum=sha256:fd7f4dfa8190e014013b9f08f3e973f4e4c26ffd179a204895533a7254813a70 https://files.pythonhosted.org/packages/3f/06/3e4420302363fbb71be3c7f35ce042f54bfca330e3e66b3a2e3c4cca579f/pip-26.2.2-py3-none-any.whl /tmp/pip-26.2.2-py3-none-any.whl
