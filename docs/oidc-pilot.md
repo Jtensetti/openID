@@ -8,7 +8,7 @@ OIDC-kod och token hanteras av testsidans server, aldrig av QR-koden.
 
 Flödet använder Authorization Code, S256 PKCE, slumpmässigt `state` och
 `nonce`, 30 sekunders kodlivslängd och `private_key_jwt` med fast registrerad
-RSA-nyckel. Mottagaren verifierar signatur, RS256, issuer, audience,
+signeringsnyckel. Mottagaren binder algoritmen till den förinstallerade publika nyckeln och verifierar ES256 (även RS256 i kompatibilitetsläge), issuer, audience,
 nonce, tidsgränser och den egna autentiseringskontexten. `max_age=0`
 begär färsk autentisering; mottagaren nekar saknad eller för gammal
 `auth_time`. Kontexten begärs som essential claim utan samtidig
