@@ -49,8 +49,10 @@ COPY deployment/build/install_build_pip.py /tmp/install_build_pip.py
 RUN --network=none ["python", "/tmp/install_build_pip.py"]
 
 FROM build-tools AS maven-tool
-RUN python -c "import urllib.request,hashlib,zipfile,io; data=urllib.request.urlopen('https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.11/apache-maven-3.9.11-bin.zip').read(); assert hashlib.sha256(data).hexdigest()=='0d7125e8c91097b36edb990ea5934e6c68b4440eef4ea96510a0f6815e7eeadb'; zipfile.ZipFile(io.BytesIO(data)).extractall('/opt')"
-RUN chmod +x /opt/apache-maven-3.9.11/bin/mvn
+ADD --checksum=sha256:0d7125e8c91097b36edb990ea5934e6c68b4440eef4ea96510a0f6815e7eeadb https://archive.apache.org/dist/maven/maven-3/3.9.11/binaries/apache-maven-3.9.11-bin.zip /tmp/maven.zip
+RUN --network=none python -m zipfile -e /tmp/maven.zip /opt \
+    && chmod +x /opt/apache-maven-3.9.11/bin/mvn \
+    && rm /tmp/maven.zip
 
 # The official versioned container tags are not yet available. Use the exact
 # upstream Linux x64 distribution, checked by BuildKit before extraction.
