@@ -31,9 +31,14 @@ och [driftinstruktionen](deployment/README.md) dess öppettider.
 
 Integrationsmaterial och exempel i `integrations/` är [MIT-licensierade](integrations/LICENSE):
 gratis att använda och anpassa även kommersiellt, med bevarad namnangivelse.
-Övrig egen kod får användas kostnadsfritt i oförändrad form enligt
-[Tjipp Source-Available License 1.0](LICENSE). Kodändringar kräver tillstånd
-enligt den licensen. Tredjepartskomponenter behåller sina egna villkor.
+Övrig egen kod och dokumentation omfattas av [Apache-2.0](LICENSE).
+Du får ändra och distribuera koden enligt licensvillkoren.
+[Tredjepartskomponenter](THIRD_PARTY.md) behåller sina egna villkor.
+
+En egen installation har egna nycklar. Licensen ger ingen åtkomst till
+Folkidentitets register, privata nycklar eller produktionsmiljö.
+Anslutande tjänster behöver kontrollera vem som har utfärdat ett intyg
+och vilka nycklar de har valt att lita på.
 
 Kontakt: [Jonatan Tensetti](mailto:Jonatan@tensetti.se).
 [Rapportera säkerhetsproblem privat](SECURITY.md#rapportera-problem).
